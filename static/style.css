@@ -1,10 +1,10 @@
 /* ==========================================================================
    My Site — スタイル
    背景は sand.js が描く砂（<canvas id="sand">）。文字は sand.html と同じ
-   しっぽり明朝・ピンク（#ff506e）が基本です。色は :root の変数で変えられます。
+   しっぽり明朝・ピンク（#ffaabe）が基本です。色は :root の変数で変えられます。
    ========================================================================== */
 :root {
-  --ink: #ff506e;                      /* sand.html の文字色 */
+  --ink: #ffaabe;                      /* 文字のピンク rgb(255,170,190) */
   --sand: #8a8a8a;                     /* 砂が描かれるまでの背景色 */
   --text: #eee8e3;
   --muted: #a79e99;
@@ -19,6 +19,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; background: var(--sand); }
 body {
+  -webkit-user-select: none; user-select: none;   /* 文字は選択しない（どこをなぞっても砂を掘る） */
   margin: 0; background: var(--sand); color: var(--text);
   font-family: var(--serif); font-weight: 500; font-size: 17px; line-height: 2; letter-spacing: .03em;
 }
@@ -37,7 +38,8 @@ html.sand-ready #sand { opacity: 1; }
    Home — 本文と画像が砂に埋もれる（タイトルロゴとメニューはほかのページと同じ）
    ========================================================================== */
 .page-home { overflow: hidden; }
-.home-sheet {
+#sand { -webkit-user-select: none; user-select: none; }
+.sheet.home-sheet {
   height: calc(100vh - 56px); height: calc(100dvh - 56px); margin-bottom: 0;
   display: flex; flex-direction: column;
   pointer-events: none;                 /* 文字の上でも砂を掘れるように（リンクだけはクリックできる） */
@@ -45,8 +47,8 @@ html.sand-ready #sand { opacity: 1; }
 .home-sheet a { pointer-events: auto; -webkit-user-drag: none; }
 .home-stage {
   flex: 1 1 auto; min-height: 0;
-  display: grid; grid-template-rows: minmax(0, 1fr) auto;
-  padding: 28px 0 22px;
+  display: flex; flex-direction: column; gap: 22px;          /* 本文の下に画像（縦に並べる） */
+  padding: 28px 0 24px;
   color: var(--ink); font-weight: 600; line-height: 1.9;
   transition: color .6s ease;
 }
@@ -57,23 +59,18 @@ html.sand-text-on .home-stage { color: transparent; }
 html.sand-text-on .home-photo img { opacity: 0; }
 html.sand-photo-dom .home-photo img { opacity: 1; }   /* 画像を砂に描けなかったとき */
 
-.home-main {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px 40px; min-height: 0;
-}
-.home-main.no-photo { grid-template-columns: minmax(0, 1fr); }
-.home-body { align-self: center; font-size: clamp(16px, 1.5vw, 19px); }
+.home-body { flex: 0 0 auto; font-size: clamp(16px, 1.5vw, 19px); }
 .home-body h2 { font-size: 1.25em; margin: 0 0 .6em; font-weight: 600; }
 .home-body p { margin: 0 0 1em; }
 .home-body > :last-child { margin-bottom: 0; }
-.home-photo { margin: 0; min-height: 0; align-self: stretch; }
+/* 画像は、残りの高さいっぱい（スクロールしなくてよい高さ）か、本文と同じ横幅か、小さい方に収まる */
+.home-photo { flex: 1 1 0; min-height: 0; margin: 0; }
 /* sand.js もこの object-fit / object-position で絵の位置を計算します */
-.home-photo img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%; transition: opacity .6s ease; }
-.home-footer { font-size: 14px; letter-spacing: .08em; }
+.home-photo img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 0%; transition: opacity .6s ease; }
+.home-sheet .site-footer { flex: 0 0 auto; }
 
 @media (max-width: 640px) {
-  .home-sheet { height: calc(100vh - 14px); height: calc(100dvh - 14px); }
-  .home-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sheet.home-sheet { margin-bottom: 0; height: calc(100vh - 14px); height: calc(100dvh - 14px); }
 }
 
 /* ==========================================================================
@@ -161,7 +158,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .prose li.task.done { color: var(--muted); }
 .prose blockquote { margin: 0 0 1.2em; padding: .1em 1.2em; border-left: 2px solid var(--ink); color: var(--muted); }
 .prose code { font-family: var(--mono); font-size: .84em; background: var(--code-bg); padding: .15em .4em; border-radius: 3px; }
-.prose pre { background: rgba(0, 0, 0, .35); padding: 16px 18px; border-radius: 4px; overflow-x: auto; line-height: 1.65; margin: 0 0 1.4em; }
+.prose pre { -webkit-user-select: text; user-select: text; background: rgba(0, 0, 0, .35); padding: 16px 18px; border-radius: 4px; overflow-x: auto; line-height: 1.65; margin: 0 0 1.4em; }
 .prose pre code { background: none; padding: 0; font-size: .85rem; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 2.4em 0; }
 .prose mark { background: var(--mark); color: #fff; padding: 0 .15em; border-radius: 2px; }

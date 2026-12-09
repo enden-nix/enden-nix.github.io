@@ -17,6 +17,8 @@ const SCRIPT_URL = IS_WORKER ? '' : ((document.currentScript && document.current
 // 設定
 // ===========================================================================
 const MAX_CELLS = 300000;    // 地形データのセル数の上限
+const DUNE_SCALE = 1;        // 砂丘の大きさ（大きいほど凹凸の周期が長くなる）
+const RIPPLE_SCALE = 2;      // 風紋の周期（大きいほど風紋の間隔が広くなる。高さも同じ比率で変えて形を保つ）
 const REF_AREA = 1920 * 1080;  // この画面の大きさのときの見え方を基準にする（大きい画面では凹凸も大きくなる）
 const TALUS = 1.05;          // 隣接セル間の最大高低差（安息角）
 const RELAX_PASSES = 3;
@@ -27,12 +29,12 @@ const WIND_DIR = 0.22;       // 基本の風向き（rad, 0 = 左→右）
 const TAN_SHADOW = 0.27;     // 風下の陰の角度 tan(15°)
 const SIM_HZ = 20;
 const RIP_N = 256;           // 風紋タイルの大きさ
-const BRUSH_SIZE = 40;       // ブラシの太さ（CSS px）
+const BRUSH_SIZE = 80;       // ブラシの太さ（直径、CSS px）
 const BRUSH_DEPTH = 1.0;     // 深さ（太さに対する比）
 const WIND = 0.12;           // 風の強さ 0..1（掘った跡が埋まる速さ。0.35 にすると約 3 倍速く戻る）
 // 文字（Home）
-const INK = '#ff506e';       // 砂の中の文字の色
-const INK_HOVER = '#ffc8d3'; // マウスを乗せたリンクの色
+const INK = '#ffaabe';       // 砂の中の文字の色 rgb(255,170,190)
+const INK_HOVER = '#ffe2e9'; // マウスを乗せたリンクの色
 const BURY = 0.55;           // 埋もれ具合 0..1（大きいほど多く埋もれる）
 
 let rs = 1;
@@ -307,11 +309,12 @@ const docEl = document.documentElement;
 const textRoot = document.getElementById('sand-text');   // Home のみ
 
 // 画面の大きさに合わせて凹凸の大きさを変える（砂粒の細かさは変えない）
-//   基準（1920×1080）の画面と同じ数の砂丘が画面に並ぶようにする
+//   FHD（1920×1080）より大きい画面では、FHD と同じ数の砂丘が画面に並ぶよう砂丘を大きくする
 const REF_CELL = Math.sqrt(REF_AREA / MAX_CELLS);                       // 基準の画面での 1 セルの大きさ（約 2.6px）
-const VIEW_SCALE = Math.min(4, Math.max(0.35, Math.sqrt(screen.width * screen.height / REF_AREA)));
+const VIEW_SCALE = Math.min(4, Math.max(1, Math.sqrt(screen.width * screen.height / REF_AREA)));   // FHD より小さい画面では縮めない
 const CELL = Math.max(2, REF_CELL * VIEW_SCALE);                        // 1 セル = CSS px（計算量のため 2px 以上）
-const TK = CELL / (REF_CELL * VIEW_SCALE);                              // 1 セルが基準の何セルぶんか
+const TKR = CELL / (REF_CELL * VIEW_SCALE);                             // 風紋・ブラシ用: 1 セルが基準の何セルぶんか
+const TK = TKR / DUNE_SCALE;                                            // 砂丘用（砂丘は DUNE_SCALE 倍に引き伸ばす）
 
 const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
 if (!gl) return;
@@ -621,7 +624,7 @@ uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（
 uniform lowp sampler2D uRip;     // R8    : 風紋タイル
 uniform vec2 uGrid, uRes, uRipDir;
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
-uniform float uView, uRipScale, uRipAmp, uHs;   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
+uniform float uView, uRipScale, uRipAmp, uHs, uBw;   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
 uniform vec3 uL;
 out vec4 o;
 
@@ -684,7 +687,7 @@ void main(){
   if (uTextOn > 0.5) {
     vec4 tm = texture(uText, px / uRes);
     if (tm.a > 0.0) {
-      float bury = step(r2.y, smoothstep(uZt - 0.5 * uHs, uZt + 0.45 * uHs, hgt));
+      float bury = step(r2.y, smoothstep(uZt - 0.5 * uBw, uZt + 0.45 * uBw, hgt));   // 埋もれ際の幅（砂丘の大きさによらない）
       col = mix(col, tm.rgb, tm.a * (1.0 - bury));
     }
   }
@@ -707,9 +710,10 @@ gl.uniform3f(U('uL'), L[0], L[1], L[2]);
 gl.uniform2f(U('uRipDir'), WUX, WUY);
 gl.uniform1f(U('uCell'), CELL);
 gl.uniform1f(U('uView'), VIEW_SCALE);
-gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE);
-gl.uniform1f(U('uRipAmp'), 0.4 / TK);
+gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE * RIPPLE_SCALE);
+gl.uniform1f(U('uRipAmp'), 0.4 * RIPPLE_SCALE / TKR);
 gl.uniform1f(U('uHs'), 1 / TK);
+gl.uniform1f(U('uBw'), 1 / TKR);
 gl.uniform1f(uTextOn, 0);
 gl.bindVertexArray(gl.createVertexArray());
 
@@ -884,22 +888,43 @@ function pushPt(p, e) {
   const pr = e.pointerType === 'pen' ? 0.3 + 1.2 * (e.pressure || 0.5) : 1;
   p.q.push(e.clientX / CELL - 0.5, e.clientY / CELL - 0.5, pr);
 }
-cv.addEventListener('pointerdown', e => {
+// ページのどこでなぞっても、その下の砂を掘る（文字の上でも、スクロール中でも）
+//   マウス・ペン : pointer イベント。リンクやボタンなど、押して使う物の上から始めたときは掘らない
+//   タッチ       : 砂の上（canvas）なら pointer イベント。文字などの上ならスクロールを止めずに touch イベントで掘る
+const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img';
+function startStroke(id, e) {
   if (!h) return;
-  e.preventDefault();
-  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  const sel = window.getSelection && window.getSelection();   // 文字の選択が残っていたら消す
+  if (sel && sel.rangeCount) sel.removeAllRanges();
   const p = { lx: null, ly: null, ref: 0, q: [], up: false };
-  ptrs.set(e.pointerId, p); pushPt(p, e); wake();
-});
-cv.addEventListener('pointermove', e => {
-  const p = ptrs.get(e.pointerId); if (!p) return;
-  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
-  if (evs && evs.length) for (const ev of evs) pushPt(p, ev); else pushPt(p, e);
+  ptrs.set(id, p); pushPt(p, e); wake();
+}
+function moveStroke(id, e, list) {
+  const p = ptrs.get(id); if (!p) return;
+  if (list && list.length) for (const ev of list) pushPt(p, ev); else pushPt(p, e);
   wake();
+}
+const endStroke = id => { const p = ptrs.get(id); if (p) p.up = true; };
+document.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  const onSand = e.target === cv;
+  if (!onSand && (e.pointerType === 'touch' || (e.target.closest && e.target.closest(NO_DIG)))) return;
+  if (onSand) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
+  startStroke(e.pointerId, e);
 });
-const endPtr = e => { const p = ptrs.get(e.pointerId); if (p) p.up = true; };
-cv.addEventListener('pointerup', endPtr);
-cv.addEventListener('pointercancel', endPtr);
+window.addEventListener('pointermove', e => moveStroke(e.pointerId, e, e.getCoalescedEvents ? e.getCoalescedEvents() : null));
+window.addEventListener('pointerup', e => endStroke(e.pointerId));
+window.addEventListener('pointercancel', e => endStroke(e.pointerId));
+document.addEventListener('touchstart', e => {
+  for (const t of e.changedTouches) {
+    if (t.target === cv || (t.target.closest && t.target.closest(NO_DIG))) continue;
+    startStroke('t' + t.identifier, t);
+  }
+}, { passive: true });
+document.addEventListener('touchmove', e => { for (const t of e.changedTouches) moveStroke('t' + t.identifier, t); }, { passive: true });
+const touchEnd = e => { for (const t of e.changedTouches) endStroke('t' + t.identifier); };
+document.addEventListener('touchend', touchEnd, { passive: true });
+document.addEventListener('touchcancel', touchEnd, { passive: true });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 
 function hNear(x, y) {
@@ -908,7 +933,7 @@ function hNear(x, y) {
 }
 function processInput() {
   const r = BRUSH_SIZE / CELL;
-  const depthBase = r * BRUSH_DEPTH / TK;
+  const depthBase = r * BRUSH_DEPTH / TKR;
   const sp = Math.max(0.5, r * 0.3);
   for (const [id, p] of ptrs) {
     const q = p.q;
