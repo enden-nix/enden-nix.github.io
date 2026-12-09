@@ -175,6 +175,11 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .missing { color: #b3261e; font-size: .9em; }
 .file-link::before { content: "📎 "; }
 
+/* 相互リンクのバナー（<a href="..."><img src="..."></a> を並べると横に並ぶ） */
+.banner-list { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 1.4em; }
+.banner-list a { display: inline-block; line-height: 0; text-decoration: none; }
+.banner-list img { display: block; max-width: 100%; height: auto; }
+
 /* コールアウト（> [!note] など） */
 .callout {
   --c: #2f6fb3;
