@@ -33,8 +33,7 @@ const BRUSH_SIZE = 80;       // ブラシの太さ（直径、CSS px）
 const BRUSH_DEPTH = 1.0;     // 深さ（太さに対する比）
 const WIND = 0.12;           // 風の強さ 0..1（掘った跡が埋まる速さ。0.35 にすると約 3 倍速く戻る）
 // 文字（Home）
-const INK = '#ffaabe';       // 砂の中の文字の色 rgb(255,170,190)
-const INK_HOVER = '#ffe2e9'; // マウスを乗せたリンクの色
+const INK = '#ff2850';       // 砂の中の文字の色 rgb(255,40,80)
 const BURY = 0.55;           // 埋もれ具合 0..1（大きいほど多く埋もれる）
 
 let rs = 1;
@@ -675,10 +674,10 @@ void main(){
   vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
   float diff = max(dot(n, uL), 0.0);
   float shadow = 1.0 - 0.85 * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
-  float alb = 0.52 + 0.06 * (clump - 0.5) + 0.17 * pow(r.x, 4.0);
-  if (r.y > 0.975) alb += 0.11;
-  alb = mix(0.5, alb, cover);
-  vec3 col = vec3(alb) * (0.28 + 0.98 * diff * shadow);
+  float alb = 0.80 + 0.06 * (clump - 0.5) + 0.14 * pow(r.x, 4.0);   // 砂の明るさ（大きいほど明るい）
+  if (r.y > 0.975) alb += 0.08;
+  alb = mix(0.72, alb, cover);
+  vec3 col = vec3(alb) * (0.46 + 0.86 * diff * shadow);           // 環境光 + 日の光
   col *= 1.0 - clamp(lap * 0.12, -0.08, 0.3);
   float spec = pow(max(reflect(-uL, n).z, 0.0), 30.0);
   col += spec * step(0.94, r.x) * shadow * 0.15 * cover;
@@ -813,8 +812,8 @@ function drawMask() {
     const asc = x.measureText('あ').fontBoundingBoxAscent;
     x.textBaseline = asc ? 'alphabetic' : 'middle';
     const link = el.closest('a');
-    x.fillStyle = link && link === hovered ? INK_HOVER : (cs.getPropertyValue('--ink').trim() || INK);
-    const underline = link && (link.closest('.home-body') || link.getAttribute('aria-current'));
+    x.fillStyle = cs.getPropertyValue('--ink').trim() || INK;
+    const underline = link && link === hovered;   // マウスを乗せたリンクだけ下線
     for (let i = 0; i < s.length;) {
       const n = s.codePointAt(i) > 0xffff ? 2 : 1, ch = s.substr(i, n);
       if (ch.trim()) {

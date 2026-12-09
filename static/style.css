@@ -1,17 +1,17 @@
 /* ==========================================================================
    My Site — スタイル
    背景は sand.js が描く砂（<canvas id="sand">）。文字は sand.html と同じ
-   しっぽり明朝・ピンク（#ffaabe）が基本です。色は :root の変数で変えられます。
+   しっぽり明朝・ピンク（#ff2850）が基本です。色は :root の変数で変えられます。
    ========================================================================== */
 :root {
-  --ink: #ffaabe;                      /* 文字のピンク rgb(255,170,190) */
-  --sand: #8a8a8a;                     /* 砂が描かれるまでの背景色 */
-  --text: #eee8e3;
-  --muted: #a79e99;
-  --line: rgba(255, 255, 255, 0.13);
-  --code-bg: rgba(255, 255, 255, 0.07);
-  --ink-soft: rgba(255, 80, 110, 0.16);
-  --mark: rgba(255, 80, 110, 0.32);
+  --ink: #ff2850;                      /* 文字のピンク rgb(255,40,80) */
+  --sand: #c4c4c4;                     /* 砂が描かれるまでの背景色 */
+  --text: #26211f;
+  --muted: #5b5450;
+  --line: rgba(0, 0, 0, 0.16);
+  --code-bg: rgba(0, 0, 0, 0.07);
+  --ink-soft: rgba(255, 40, 80, 0.13);
+  --mark: rgba(255, 40, 80, 0.22);
   --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -113,7 +113,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
   display: grid; grid-template-columns: 5.4em 6.8em 1fr; gap: 0 14px; align-items: baseline;
   padding: 14px 4px; color: var(--text); text-decoration: none;
 }
-.post-item a:hover .post-title { color: var(--ink); }
+.post-item a:hover .post-title { text-decoration: underline; text-underline-offset: 4px; }
 .post-no { font-size: .82rem; font-weight: 600; color: var(--ink); letter-spacing: .06em; font-variant-numeric: tabular-nums; }
 .post-item time { font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .post-title { font-weight: 600; }
@@ -139,7 +139,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 }
 .post-nav a { display: block; max-width: 48%; text-decoration: none; color: var(--text); font-weight: 600; }
 .post-nav a span { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); }
-.post-nav a:hover { color: var(--ink); }
+.post-nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .post-nav .next { margin-left: auto; text-align: right; }
 .back { margin-top: 28px; font-size: .9rem; }
 .back a { text-decoration: none; }
@@ -149,7 +149,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .prose h2 { font-size: 1.4rem; color: var(--ink); margin: 2.2em 0 .7em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
 .prose h3 { font-size: 1.18rem; margin: 1.8em 0 .6em; }
 .prose h4, .prose h5, .prose h6 { font-size: 1.05rem; margin: 1.6em 0 .5em; }
-.prose strong { font-weight: 600; color: #fff; }
+.prose strong { font-weight: 600; color: #000; }
 .prose ul, .prose ol { padding-left: 1.5em; margin: 0 0 1.2em; }
 .prose li::marker { color: var(--ink); }
 .prose li > ul, .prose li > ol { margin: .15em 0; }
@@ -158,21 +158,21 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .prose li.task.done { color: var(--muted); }
 .prose blockquote { margin: 0 0 1.2em; padding: .1em 1.2em; border-left: 2px solid var(--ink); color: var(--muted); }
 .prose code { font-family: var(--mono); font-size: .84em; background: var(--code-bg); padding: .15em .4em; border-radius: 3px; }
-.prose pre { -webkit-user-select: text; user-select: text; background: rgba(0, 0, 0, .35); padding: 16px 18px; border-radius: 4px; overflow-x: auto; line-height: 1.65; margin: 0 0 1.4em; }
+.prose pre { -webkit-user-select: text; user-select: text; background: rgba(0, 0, 0, .07); padding: 16px 18px; border-radius: 4px; overflow-x: auto; line-height: 1.65; margin: 0 0 1.4em; }
 .prose pre code { background: none; padding: 0; font-size: .85rem; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 2.4em 0; }
-.prose mark { background: var(--mark); color: #fff; padding: 0 .15em; border-radius: 2px; }
+.prose mark { background: var(--mark); color: inherit; padding: 0 .15em; border-radius: 2px; }
 .table-wrap { overflow-x: auto; margin: 0 0 1.4em; }
 .prose table { border-collapse: collapse; width: 100%; font-size: .93rem; }
 .prose th, .prose td { border-bottom: 1px solid var(--line); padding: .5em .8em; text-align: left; }
-.prose th { border-bottom-color: rgba(255, 80, 110, .5); font-weight: 600; }
+.prose th { border-bottom-color: rgba(255, 40, 80, .5); font-weight: 600; }
 .unresolved { color: var(--muted); border-bottom: 1px dashed var(--muted); }
-.missing { color: #ff8a8a; font-size: .9em; }
+.missing { color: #b3261e; font-size: .9em; }
 .file-link::before { content: "📎 "; }
 
 /* コールアウト（> [!note] など） */
 .callout {
-  --c: #6aa8e8;
+  --c: #2f6fb3;
   border-left: 2px solid var(--c); padding: .7em 1.1em; margin: 0 0 1.4em;
   background: rgba(255, 255, 255, .05); background: color-mix(in srgb, var(--c) 11%, transparent);
 }
@@ -180,11 +180,11 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 details.callout > summary { cursor: pointer; margin: 0; }
 details.callout[open] > summary { margin-bottom: .3em; }
 .callout-body > :last-child { margin-bottom: 0; }
-.callout-tip { --c: #62c48f; }
-.callout-warn { --c: #f0a35b; }
-.callout-danger { --c: #ff6b6b; }
-.callout-example { --c: #b591f2; }
-.callout-quote { --c: #a49d97; }
+.callout-tip { --c: #23794a; }
+.callout-warn { --c: #b45f12; }
+.callout-danger { --c: #c62828; }
+.callout-example { --c: #6d45b5; }
+.callout-quote { --c: #6f6965; }
 
 /* 画像（1 枚なら figure、連続していればグリッド） */
 .prose figure { margin: 0 0 1.6em; }
