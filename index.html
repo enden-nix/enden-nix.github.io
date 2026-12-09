@@ -7,16 +7,16 @@
 <meta name="description" content="ここは enden の個人サイトです。 日々のメモや写真を置いていきます。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="static/style.css">
 </head>
 <body class="page-home">
 <canvas id="sand" aria-hidden="true"></canvas>
 
-<!-- この中の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする -->
-<div class="home-stage" id="sand-text">
-  <header class="home-header">
-    <h1 class="logo"><a href="index.html">enden.moe</a></h1>
+<div class="sheet home-sheet">
+  <!-- タイトルロゴとメニューは、ほかのページと同じ（砂には埋もれない） -->
+  <header class="site-header">
+    <a class="site-title" href="index.html">enden.moe</a>
     <nav class="site-nav">
 <a href="index.html" class="active" aria-current="page">Home</a>
 <a href="about.html">About</a>
@@ -25,26 +25,28 @@
     </nav>
   </header>
 
-  <main class="home-main">
-    <div class="home-body">
+  <!-- この中の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする -->
+  <div class="home-stage" id="sand-text">
+    <main class="home-main">
+      <div class="home-body">
 <p>ここは enden の個人サイトです。<br>
 日々のメモや写真を置いていきます。</p>
 <p>砂の上をなぞると、埋もれた文字を掘り出せます。<br>
 はじめての方は <a class="internal-link" href="about.html">自己紹介</a> からどうぞ。</p>
-    </div>
+      </div>
     <figure class="home-photo" id="home-photo">
-      <a href="gallery.html"><img src="assets/sample-dawn.svg" alt="夜明け" data-photos="[{&quot;src&quot;: &quot;assets/sample-dawn.svg&quot;, &quot;alt&quot;: &quot;夜明け&quot;, &quot;caption&quot;: &quot;夜明け&quot;}, {&quot;src&quot;: &quot;assets/sample-noon.svg&quot;, &quot;alt&quot;: &quot;昼の空&quot;, &quot;caption&quot;: &quot;昼の空&quot;}, {&quot;src&quot;: &quot;assets/sample-dusk.svg&quot;, &quot;alt&quot;: &quot;夕暮れ&quot;, &quot;caption&quot;: &quot;夕暮れ&quot;}, {&quot;src&quot;: &quot;assets/sample-mountain.svg&quot;, &quot;alt&quot;: &quot;雪の残る山&quot;, &quot;caption&quot;: &quot;雪の残る山&quot;}, {&quot;src&quot;: &quot;assets/sample-sea.svg&quot;, &quot;alt&quot;: &quot;凪の海&quot;, &quot;caption&quot;: &quot;凪の海&quot;}, {&quot;src&quot;: &quot;assets/sample-forest.svg&quot;, &quot;alt&quot;: &quot;針葉樹の森&quot;, &quot;caption&quot;: &quot;針葉樹の森&quot;}]"></a>
-      <figcaption>夜明け</figcaption>
+      <img alt="" data-photos="[{&quot;src&quot;: &quot;assets/sample-dawn.svg&quot;, &quot;alt&quot;: &quot;夜明け&quot;, &quot;caption&quot;: &quot;夜明け&quot;}, {&quot;src&quot;: &quot;assets/sample-noon.svg&quot;, &quot;alt&quot;: &quot;昼の空&quot;, &quot;caption&quot;: &quot;昼の空&quot;}, {&quot;src&quot;: &quot;assets/sample-dusk.svg&quot;, &quot;alt&quot;: &quot;夕暮れ&quot;, &quot;caption&quot;: &quot;夕暮れ&quot;}, {&quot;src&quot;: &quot;assets/sample-mountain.svg&quot;, &quot;alt&quot;: &quot;雪の残る山&quot;, &quot;caption&quot;: &quot;雪の残る山&quot;}, {&quot;src&quot;: &quot;assets/sample-sea.svg&quot;, &quot;alt&quot;: &quot;凪の海&quot;, &quot;caption&quot;: &quot;凪の海&quot;}, {&quot;src&quot;: &quot;assets/sample-forest.svg&quot;, &quot;alt&quot;: &quot;針葉樹の森&quot;, &quot;caption&quot;: &quot;針葉樹の森&quot;}]">
+      <noscript><img src="assets/sample-dawn.svg" alt="夜明け"></noscript>
     </figure>
     <script>(function () {
-      var f = document.getElementById('home-photo'), img = f.querySelector('img');
+      var img = document.querySelector('#home-photo img');
       var list = JSON.parse(img.getAttribute('data-photos'));
       var p = list[Math.floor(Math.random() * list.length)];
-      img.src = p.src; img.alt = p.alt; f.querySelector('figcaption').textContent = p.caption;
+      img.src = p.src; img.alt = p.alt;
     })();</script>
-  </main>
-
-  <footer class="home-footer">&copy; 2026 enden</footer>
+    </main>
+    <footer class="home-footer">&copy; 2026 enden</footer>
+  </div>
 </div>
 
 <script src="static/sand.js" defer></script>

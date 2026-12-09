@@ -29,62 +29,51 @@ img { max-width: 100%; height: auto; }
 #sand {
   position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 0;
   display: block; touch-action: none; cursor: crosshair;
-  opacity: 0; transition: opacity .8s ease;
+  opacity: 0; transition: opacity .5s ease;
 }
 html.sand-ready #sand { opacity: 1; }
 
 /* ==========================================================================
-   Home — 文字と画像が砂に埋もれる
+   Home — 本文と画像が砂に埋もれる（タイトルロゴとメニューはほかのページと同じ）
    ========================================================================== */
 .page-home { overflow: hidden; }
+.home-sheet {
+  height: calc(100vh - 56px); height: calc(100dvh - 56px); margin-bottom: 0;
+  display: flex; flex-direction: column;
+  pointer-events: none;                 /* 文字の上でも砂を掘れるように（リンクだけはクリックできる） */
+}
+.home-sheet a { pointer-events: auto; -webkit-user-drag: none; }
 .home-stage {
-  position: relative; z-index: 1;
-  height: 100vh; height: 100dvh;
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-  padding: clamp(20px, 4vw, 44px) clamp(22px, 5vw, 64px) clamp(18px, 3vw, 32px);
+  flex: 1 1 auto; min-height: 0;
+  display: grid; grid-template-rows: minmax(0, 1fr) auto;
+  padding: 28px 0 22px;
   color: var(--ink); font-weight: 600; line-height: 1.9;
-  pointer-events: none;                 /* 文字の上でも砂を掘れるように */
   transition: color .6s ease;
 }
-.home-stage a { color: inherit; text-decoration: none; pointer-events: auto; -webkit-user-drag: none; }
+.home-stage a { color: inherit; text-decoration: none; }
 .home-stage a:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
 /* 砂の中に描き終わったら、DOM の文字と画像は透明にする（リンクのクリックだけ残る） */
 html.sand-text-on .home-stage { color: transparent; }
 html.sand-text-on .home-photo img { opacity: 0; }
 html.sand-photo-dom .home-photo img { opacity: 1; }   /* 画像を砂に描けなかったとき */
 
-.home-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 36px; }
-.logo { margin: 0; font-size: clamp(30px, 4.2vw, 48px); font-weight: 700; line-height: 1.3; letter-spacing: .08em; }
-.home-header .site-nav { display: flex; flex-wrap: wrap; gap: 4px 26px; font-size: 19px; letter-spacing: .08em; }
-
 .home-main {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  align-items: center; gap: 32px 64px; min-height: 0; padding: 28px 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px 40px; min-height: 0;
 }
 .home-main.no-photo { grid-template-columns: minmax(0, 1fr); }
-.home-body { font-size: clamp(17px, 1.75vw, 23px); max-width: 24em; }
-.home-body h2 { font-size: 1.25em; margin: 0 0 .6em; font-weight: 700; }
+.home-body { align-self: center; font-size: clamp(16px, 1.5vw, 19px); }
+.home-body h2 { font-size: 1.25em; margin: 0 0 .6em; font-weight: 600; }
 .home-body p { margin: 0 0 1em; }
 .home-body > :last-child { margin-bottom: 0; }
-.home-photo {
-  margin: 0; height: 100%; min-height: 0;
-  display: flex; flex-direction: column; justify-content: center;
-}
-.home-photo a { display: block; flex: 0 1 64vh; min-height: 0; }
-/* sand.js も同じ前提（contain・下寄せ）で絵の位置を計算します */
-.home-photo img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; transition: opacity .6s ease; }
-.home-photo figcaption { text-align: center; font-size: 15px; margin-top: 10px; letter-spacing: .1em; }
+.home-photo { margin: 0; min-height: 0; align-self: stretch; }
+/* sand.js もこの object-fit / object-position で絵の位置を計算します */
+.home-photo img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: 50% 50%; transition: opacity .6s ease; }
 .home-footer { font-size: 14px; letter-spacing: .08em; }
 
-@media (max-width: 760px) {
-  .home-header { flex-direction: column; align-items: flex-start; }
-  .home-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); align-items: stretch; gap: 20px; }
-  .home-body { align-self: end; }
-  .home-photo a { flex: 1 1 0; }
-}
-@media (max-height: 560px) {
-  .home-main { padding: 12px 0; }
-  .home-body { font-size: 16px; }
+@media (max-width: 640px) {
+  .home-sheet { height: calc(100vh - 14px); height: calc(100dvh - 14px); }
+  .home-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 }
 
 /* ==========================================================================
@@ -103,14 +92,13 @@ html.sand-photo-dom .home-photo img { opacity: 1; }   /* 画像を砂に描け�
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 6px 28px; padding: 30px 0 20px; border-bottom: 1px solid var(--line);
 }
-.site-title { font-size: 1.5rem; font-weight: 700; color: var(--ink); text-decoration: none; letter-spacing: .08em; }
+.site-title { font-size: 1.5rem; font-weight: 600; color: var(--ink); text-decoration: none; letter-spacing: .08em; }
 .site-header .site-nav { display: flex; flex-wrap: wrap; gap: 4px 22px; }
 .site-header .site-nav a {
-  color: var(--muted); text-decoration: none; font-weight: 600; font-size: .95rem; letter-spacing: .08em;
+  color: var(--ink); text-decoration: none; font-weight: 600; font-size: .95rem; letter-spacing: .08em;
   padding-bottom: 2px; border-bottom: 1px solid transparent;
 }
-.site-header .site-nav a:hover { color: var(--ink); }
-.site-header .site-nav a.active { color: var(--ink); border-bottom-color: var(--ink); }
+.site-header .site-nav a.active { border-bottom-color: var(--ink); }   /* 今いるページだけ下線 */
 .sheet main { padding: 44px 0 72px; }
 .site-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; padding: 22px 0 28px; letter-spacing: .06em; }
 
@@ -164,7 +152,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .prose h2 { font-size: 1.4rem; color: var(--ink); margin: 2.2em 0 .7em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
 .prose h3 { font-size: 1.18rem; margin: 1.8em 0 .6em; }
 .prose h4, .prose h5, .prose h6 { font-size: 1.05rem; margin: 1.6em 0 .5em; }
-.prose strong { font-weight: 700; color: #fff; }
+.prose strong { font-weight: 600; color: #fff; }
 .prose ul, .prose ol { padding-left: 1.5em; margin: 0 0 1.2em; }
 .prose li::marker { color: var(--ink); }
 .prose li > ul, .prose li > ol { margin: .15em 0; }

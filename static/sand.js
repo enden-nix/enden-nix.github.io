@@ -9,16 +9,15 @@
    ========================================================================== */
 (() => {
 'use strict';
-const cv = document.getElementById('sand');
-if (!cv) return;
-const docEl = document.documentElement;
-const textRoot = document.getElementById('sand-text');   // Home のみ
+// このファイルは、地形を並列で作る Web Worker としても読み込まれる（そのときは document がない）
+const IS_WORKER = typeof document === 'undefined';
+const SCRIPT_URL = IS_WORKER ? '' : ((document.currentScript && document.currentScript.src) || '');
 
 // ===========================================================================
 // 設定
 // ===========================================================================
 const MAX_CELLS = 300000;    // 地形データのセル数の上限
-const CELL = Math.max(2, Math.sqrt(screen.width * screen.height / MAX_CELLS));  // 1セル = CSS px
+const REF_AREA = 1920 * 1080;  // この画面の大きさのときの見え方を基準にする（大きい画面では凹凸も大きくなる）
 const TALUS = 1.05;          // 隣接セル間の最大高低差（安息角）
 const RELAX_PASSES = 3;
 const ELEV = 26 * Math.PI / 180;               // 光の仰角（左上から）
@@ -30,14 +29,11 @@ const SIM_HZ = 20;
 const RIP_N = 256;           // 風紋タイルの大きさ
 const BRUSH_SIZE = 40;       // ブラシの太さ（CSS px）
 const BRUSH_DEPTH = 1.0;     // 深さ（太さに対する比）
-const WIND = 0.35;           // 風の強さ 0..1（埋まる速さ）
+const WIND = 0.12;           // 風の強さ 0..1（掘った跡が埋まる速さ。0.35 にすると約 3 倍速く戻る）
 // 文字（Home）
 const INK = '#ff506e';       // 砂の中の文字の色
 const INK_HOVER = '#ffc8d3'; // マウスを乗せたリンクの色
 const BURY = 0.55;           // 埋もれ具合 0..1（大きいほど多く埋もれる）
-
-const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
-if (!gl) return;
 
 let rs = 1;
 const rand = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >>> 0) / 4294967296; };
@@ -90,8 +86,10 @@ function useSeed(fresh) {
     sd = (Math.random() * 4294967296) >>> 0;
     try { sessionStorage.setItem('sand-seed', String(sd)); } catch (_) {}
   }
-  noise = makeNoise(sd); seedI = sd | 0; rs = sd || 1;
+  setSeed(sd);
 }
+let curSeed = 1;
+function setSeed(sd) { curSeed = sd; noise = makeNoise(sd); seedI = sd | 0; rs = sd || 1; }
 
 const F_PSI = 1 / 260;
 const psi = (x, y) => noise(x * F_PSI, y * F_PSI) + 0.45 * noise(x * F_PSI * 2.1 + 5.2, y * F_PSI * 2.1 + 1.7);
@@ -150,98 +148,95 @@ function regionFbm(P, q, x, y) {
 const WUX = Math.cos(WIND_DIR), WUY = Math.sin(WIND_DIR);
 const nbQ = new Int32Array(25), nbD = new Float32Array(25);
 
-async function genTerrain(nW, nH) {
+// tk: 1 セルが基準の何セルぶんか（小さい画面では 1 より大きい）。凹凸の形は基準の座標で作り、高さは 1/tk 倍にする
+function prepareTerrain(nW, nH, tk) {
   const G = 4, gw = Math.ceil(nW / G) + 2, gh = Math.ceil(nH / G) + 2;
   const cwx = new Float32Array(gw * gh), cwy = new Float32Array(gw * gh), clo = new Float32Array(gw * gh);
   const c = [0, 0];
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-    const x = i * G, y = j * G;
+    const x = i * G * tk, y = j * G * tk;
     let px = x, py = y;
     for (let k = 0; k < 2; k++) { curl(px, py, c); px += c[0] * 9; py += c[1] * 9; }
     const k = j * gw + i;
     cwx[k] = px - x; cwy[k] = py - y;
     clo[k] = noise(px / 300 + 11.3, py / 300 + 7.1) + 0.4 * noise(px / 130 + 3.1, py / 130 + 9.4);
   }
-  const R = lattice(125, nW, nH, 101);
-  const B = lattice(175, nW, nH, 202);
-  const RG = regionLattice(210, nW, nH, 303);
-  const out = new Float32Array(nW * nH), rip = new Float32Array(nW * nH);
-  let y = 0;
-  while (y < nH) {
-    const started = performance.now();
-    for (; y < nH && performance.now() - started < 10; y++) {
-      const fy = y / G, j0 = fy | 0, ty = fy - j0;
-      for (let x = 0; x < nW; x++) {
-        const fx = x / G, i0 = fx | 0, tx = fx - i0, k = j0 * gw + i0;
-        const bl = (A) => { const a = A[k] + (A[k + 1] - A[k]) * tx, b = A[k + gw] + (A[k + gw + 1] - A[k + gw]) * tx; return a + (b - a) * ty; };
-        const px = x + bl(cwx), py = y + bl(cwy), low = bl(clo);
-        let hgt = 5.0 + 2.0 * low, dunes = 0;
-        { // 稜線網（風に直交する砂丘列）
-          const gi = Math.floor(px / R.cs) + R.m, gj = Math.floor(py / R.cs) + R.m;
-          let f1 = 1e9, q1 = 0, n = 0;
-          for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++, n++) {
-            const q = (gj + dj) * R.nx + gi + di;
-            const dx = px - R.px[q], dy = py - R.py[q];
-            const a = dx * WUX + dy * WUY, b = (-dx * WUY + dy * WUX) * 0.42;
-            const d = Math.sqrt(a * a + b * b);
-            nbQ[n] = q; nbD[n] = d;
-            if (d < f1) { f1 = d; q1 = q; }
-          }
-          let best = 0;
-          for (let kk = 0; kk < 25; kk++) {
-            const q = nbQ[kk]; if (q === q1) continue;
-            const e = nbD[kk] - f1; if (e >= 75) continue;
-            const vx = R.px[q] - R.px[q1], vy = R.py[q] - R.py[q1], vl = Math.hypot(vx, vy) || 1;
-            const up = (vx * WUX + vy * WUY) / vl;
-            const wid = 17 + 58 * smooth(-0.45, 0.45, up);
-            const t = 1 - e / wid; if (t <= 0) continue;
-            const prof = up < 0 ? t * (0.35 + 0.65 * t) : t * t * (3 - 2 * t);
-            const v = (4.0 + 2.5 * (R.a[q1] + R.a[q])) * prof;
-            if (v > best) best = v;
-          }
-          dunes += best * (0.7 + 0.3 * low);
+  return { nW, nH, tk, G, gw, cwx, cwy, clo,
+           R: lattice(125, nW * tk, nH * tk, 101), B: lattice(175, nW * tk, nH * tk, 202), RG: regionLattice(210, nW * tk, nH * tk, 303) };
+}
+// y0〜y1 行の高さを out に書く（out[(y * nW + x) - offset]）
+function terrainRows(P, y0, y1, out, rip, offset) {
+  const { nW, tk, G, gw, cwx, cwy, clo, R, B, RG } = P;
+  for (let y = y0; y < y1; y++) {
+    const fy = y / G, j0 = fy | 0, ty = fy - j0;
+    for (let x = 0; x < nW; x++) {
+      const fx = x / G, i0 = fx | 0, tx = fx - i0, k = j0 * gw + i0;
+      const bl = (A) => { const a = A[k] + (A[k + 1] - A[k]) * tx, b = A[k + gw] + (A[k + gw + 1] - A[k + gw]) * tx; return a + (b - a) * ty; };
+      const px = x * tk + bl(cwx), py = y * tk + bl(cwy), low = bl(clo);
+      let hgt = 5.0 + 2.0 * low, dunes = 0;
+      { // 稜線網（風に直交する砂丘列）
+        const gi = Math.floor(px / R.cs) + R.m, gj = Math.floor(py / R.cs) + R.m;
+        let f1 = 1e9, q1 = 0, n = 0;
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++, n++) {
+          const q = (gj + dj) * R.nx + gi + di;
+          const dx = px - R.px[q], dy = py - R.py[q];
+          const a = dx * WUX + dy * WUY, b = (-dx * WUY + dy * WUX) * 0.42;
+          const d = Math.sqrt(a * a + b * b);
+          nbQ[n] = q; nbD[n] = d;
+          if (d < f1) { f1 = d; q1 = q; }
         }
-        { // バルハン
-          const gi = Math.floor(px / B.cs) + B.m, gj = Math.floor(py / B.cs) + B.m;
-          let best = 0;
-          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-            const q = (gj + dj) * B.nx + gi + di;
-            if (B.a[q] < 0.25) continue;
-            const sc = 0.55 + 0.9 * B.b[q];
-            const rx = (px - B.px[q]) / sc, ry = (py - B.py[q]) / sc;
-            const a = rx * WUX + ry * WUY, b = -rx * WUY + ry * WUX;
-            const ac = a - 0.016 * b * b;
-            const fa = ac < 0 ? Math.exp(-(ac / 46) * (ac / 46)) : Math.exp(-(ac / 13) * (ac / 13));
-            const fb = Math.exp(-(b / 40) * (b / 40));
-            const v = 10.5 * sc * fa * fb;
-            if (v > best) best = v;
-          }
-          dunes += best;
+        let best = 0;
+        for (let kk = 0; kk < 25; kk++) {
+          const q = nbQ[kk]; if (q === q1) continue;
+          const e = nbD[kk] - f1; if (e >= 75) continue;
+          const vx = R.px[q] - R.px[q1], vy = R.py[q] - R.py[q1], vl = Math.hypot(vx, vy) || 1;
+          const up = (vx * WUX + vy * WUY) / vl;
+          const wid = 17 + 58 * smooth(-0.45, 0.45, up);
+          const t = 1 - e / wid; if (t <= 0) continue;
+          const prof = up < 0 ? t * (0.35 + 0.65 * t) : t * t * (3 - 2 * t);
+          const v = (4.0 + 2.5 * (R.a[q1] + R.a[q])) * prof;
+          if (v > best) best = v;
         }
-        { // 領域ごとのフラクタル
-          const gi = Math.floor(px / RG.cs) + RG.m, gj = Math.floor(py / RG.cs) + RG.m;
-          let f1 = 1e9, n = 0;
-          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++, n++) {
-            const q = (gj + dj) * RG.nx + gi + di;
-            const d = Math.hypot(px - RG.px[q], py - RG.py[q]);
-            nbQ[n] = q; nbD[n] = d; if (d < f1) f1 = d;
-          }
-          let ws = 0, fb = 0, dw = 0, rw = 0;
-          for (let kk = 0; kk < 9; kk++) {
-            const w = Math.exp(-(nbD[kk] - f1) / 16);
-            if (w < 0.02) continue;
-            const q = nbQ[kk];
-            ws += w; fb += w * regionFbm(RG, q, px, py); dw += w * RG.dune[q]; rw += w * RG.rip[q];
-          }
-          hgt += fb / ws + dunes * (dw / ws);
-          rip[y * nW + x] = rw / ws;
-        }
-        out[y * nW + x] = hgt > 1.4 ? hgt : 1.0 + 0.4 * Math.exp((hgt - 1.4) / 0.4);
+        dunes += best * (0.7 + 0.3 * low);
       }
+      { // バルハン
+        const gi = Math.floor(px / B.cs) + B.m, gj = Math.floor(py / B.cs) + B.m;
+        let best = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const q = (gj + dj) * B.nx + gi + di;
+          if (B.a[q] < 0.25) continue;
+          const sc = 0.55 + 0.9 * B.b[q];
+          const rx = (px - B.px[q]) / sc, ry = (py - B.py[q]) / sc;
+          const a = rx * WUX + ry * WUY, b = -rx * WUY + ry * WUX;
+          const ac = a - 0.016 * b * b;
+          const fa = ac < 0 ? Math.exp(-(ac / 46) * (ac / 46)) : Math.exp(-(ac / 13) * (ac / 13));
+          const fb = Math.exp(-(b / 40) * (b / 40));
+          const v = 10.5 * sc * fa * fb;
+          if (v > best) best = v;
+        }
+        dunes += best;
+      }
+      { // 領域ごとのフラクタル
+        const gi = Math.floor(px / RG.cs) + RG.m, gj = Math.floor(py / RG.cs) + RG.m;
+        let f1 = 1e9, n = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++, n++) {
+          const q = (gj + dj) * RG.nx + gi + di;
+          const d = Math.hypot(px - RG.px[q], py - RG.py[q]);
+          nbQ[n] = q; nbD[n] = d; if (d < f1) f1 = d;
+        }
+        let ws = 0, fb = 0, dw = 0, rw = 0;
+        for (let kk = 0; kk < 9; kk++) {
+          const w = Math.exp(-(nbD[kk] - f1) / 16);
+          if (w < 0.02) continue;
+          const q = nbQ[kk];
+          ws += w; fb += w * regionFbm(RG, q, px, py); dw += w * RG.dune[q]; rw += w * RG.rip[q];
+        }
+        hgt += fb / ws + dunes * (dw / ws);
+        rip[y * nW + x - offset] = rw / ws;
+      }
+      out[y * nW + x - offset] = (hgt > 1.4 ? hgt : 1.0 + 0.4 * Math.exp((hgt - 1.4) / 0.4)) / tk;
     }
-    if (y < nH) await yieldNow();
   }
-  return { h: out, rip };
 }
 
 function rippleTarget(i, x, y, ux, uy) {
@@ -282,6 +277,132 @@ function genRipples() {
 }
 
 // ===========================================================================
+// Web Worker として動いているとき: 頼まれた行（または風紋タイル）だけ計算して返す
+// ===========================================================================
+if (IS_WORKER) {
+  let cached = null, cachedKey = '';
+  self.onmessage = e => {
+    const d = e.data;
+    setSeed(d.seed);
+    if (d.kind === 'tile') {
+      const tile = genRipples();
+      self.postMessage({ id: d.id, tile }, [tile.buffer]);
+      return;
+    }
+    const key = `${d.seed}:${d.nW}x${d.nH}:${d.tk}`;
+    if (key !== cachedKey) { cached = prepareTerrain(d.nW, d.nH, d.tk); cachedKey = key; }
+    const n = (d.y1 - d.y0) * d.nW, hh = new Float32Array(n), rip = new Float32Array(n);
+    terrainRows(cached, d.y0, d.y1, hh, rip, d.y0 * d.nW);
+    self.postMessage({ id: d.id, y0: d.y0, h: hh, rip }, [hh.buffer, rip.buffer]);
+  };
+  return;
+}
+
+// ===========================================================================
+// ここからページ側
+// ===========================================================================
+const cv = document.getElementById('sand');
+if (!cv) return;
+const docEl = document.documentElement;
+const textRoot = document.getElementById('sand-text');   // Home のみ
+
+// 画面の大きさに合わせて凹凸の大きさを変える（砂粒の細かさは変えない）
+//   基準（1920×1080）の画面と同じ数の砂丘が画面に並ぶようにする
+const REF_CELL = Math.sqrt(REF_AREA / MAX_CELLS);                       // 基準の画面での 1 セルの大きさ（約 2.6px）
+const VIEW_SCALE = Math.min(4, Math.max(0.35, Math.sqrt(screen.width * screen.height / REF_AREA)));
+const CELL = Math.max(2, REF_CELL * VIEW_SCALE);                        // 1 セル = CSS px（計算量のため 2px 以上）
+const TK = CELL / (REF_CELL * VIEW_SCALE);                              // 1 セルが基準の何セルぶんか
+
+const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
+if (!gl) return;
+
+// ===========================================================================
+// 地形を用意する（速くするための工夫）
+//   1. 一度作った地形はブラウザ（IndexedDB）に保存し、ページを移動したときはそれを使う
+//   2. 作るときは、CPU のコア数ぶんの Web Worker で行を分担して並列に計算する
+//   3. Worker が使えないとき（ファイルを直接開いたときなど）は、少しずつ区切って計算する
+// ===========================================================================
+const CACHE_TAG = 'sand-v2';
+let dbp = null;
+function openDb() {
+  if (!dbp) dbp = new Promise(res => {
+    try {
+      const r = indexedDB.open('sand-cache', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('t');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch (_) { res(null); }
+  });
+  return dbp;
+}
+async function cacheGet(key) {
+  const db = await openDb(); if (!db) return null;
+  return new Promise(res => {
+    try { const q = db.transaction('t').objectStore('t').get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }
+    catch (_) { res(null); }
+  });
+}
+async function cachePut(key, val) {
+  const db = await openDb(); if (!db) return;
+  try { const st = db.transaction('t', 'readwrite').objectStore('t'); st.clear(); st.put(val, key); } catch (_) {}
+}
+
+let pool = null, jobId = 0;
+function workerPool() {
+  if (pool) return pool;
+  pool = [];
+  if (!/^https?:/.test(SCRIPT_URL) || typeof Worker === 'undefined') return pool;
+  const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  try { for (let i = 0; i < n; i++) pool.push(new Worker(SCRIPT_URL)); } catch (_) { pool = []; }
+  return pool;
+}
+function runJob(w, msg) {
+  return new Promise((res, rej) => {
+    const id = ++jobId;
+    const ok = e => { if (e.data && e.data.id === id) { done(); res(e.data); } };
+    const ng = e => { done(); if (e.preventDefault) e.preventDefault(); rej(e); };
+    const done = () => { w.removeEventListener('message', ok); w.removeEventListener('error', ng); };
+    w.addEventListener('message', ok); w.addEventListener('error', ng);
+    w.postMessage(Object.assign({ id }, msg));
+  });
+}
+async function genParallel(nW, nH) {
+  const ws = workerPool();
+  if (!ws.length) throw new Error('no worker');
+  const n = ws.length, step = Math.ceil(nH / n), seed = curSeed;
+  const jobs = ws.map((w, i) => runJob(w, { kind: 'rows', seed, nW, nH, tk: TK, y0: Math.min(nH, i * step), y1: Math.min(nH, (i + 1) * step) }));
+  jobs.push(runJob(ws[ws.length - 1], { kind: 'tile', seed }));
+  const parts = await Promise.all(jobs);
+  const hh = new Float32Array(nW * nH), rip = new Float32Array(nW * nH);
+  let tile = null;
+  for (const r of parts) {
+    if (r.tile) { tile = r.tile; continue; }
+    hh.set(r.h, r.y0 * nW); rip.set(r.rip, r.y0 * nW);
+  }
+  return { h: hh, rip, tile };
+}
+async function genLocal(nW, nH) {
+  const P = prepareTerrain(nW, nH, TK);
+  const hh = new Float32Array(nW * nH), rip = new Float32Array(nW * nH);
+  for (let y = 0; y < nH;) {
+    const started = performance.now();
+    while (y < nH && performance.now() - started < 12) { terrainRows(P, y, y + 1, hh, rip, 0); y++; }
+    if (y < nH) await yieldNow();
+  }
+  rs = curSeed || 1;
+  return { h: hh, rip, tile: genRipples() };
+}
+async function getTerrain(nW, nH) {
+  const key = `${CACHE_TAG}:${curSeed}:${nW}x${nH}:${TK.toFixed(4)}`;
+  const hit = await cacheGet(key);
+  if (hit && hit.h && hit.h.length === nW * nH && hit.tile) return hit;
+  let res;
+  try { res = await genParallel(nW, nH); } catch (_) { res = await genLocal(nW, nH); }
+  cachePut(key, { h: res.h.slice(), rip: res.rip, tile: res.tile });   // 保存は待たない（h はこの後書き換わるので複製）
+  return res;
+}
+
+// ===========================================================================
 // 地形データ
 //   h: 砂の高さ  m: 風紋の強さ  t0/m0: 風が戻そうとする自然な地形  hz: 影  buf: GPU へ送るデータ
 // ===========================================================================
@@ -289,7 +410,8 @@ let W = 0, H = 0, h = null, m, t0, m0, hz, buf, hMax = 0, ZT = 8;
 let cx0, cy0, cx1, cy1, ax0, ay0, ax1, ay1, hx0, hy0, hx1, hy1;
 
 async function alloc(nW, nH, keep) {
-  const res = await genTerrain(nW, nH);
+  const res = await getTerrain(nW, nH);
+  uploadRipples(res.tile);
   const oldH = h, oldM = m, oW = W, oH = H;
   W = nW; H = nH; h = res.h; m = new Float32Array(W * H);
   const ripW = res.rip;
@@ -298,7 +420,7 @@ async function alloc(nW, nH, keep) {
   for (let k = 0; k < 4; k++) { relax(); if (ax0 > ax1) break; }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x;
-    m[i] = rippleTarget(i, x, y, WUX, WUY) * ripW[i] * (0.6 + 0.4 * smooth(-0.4, 0.4, noise(x / 90 + 40, y / 90 + 40)));
+    m[i] = rippleTarget(i, x, y, WUX, WUY) * ripW[i] * (0.6 + 0.4 * smooth(-0.4, 0.4, noise(x * TK / 90 + 40, y * TK / 90 + 40)));
   }
   t0 = h.slice(); m0 = m.slice();
   if (keep && oldH) {                  // リサイズ時は掘った跡を残す
@@ -499,11 +621,10 @@ uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（
 uniform lowp sampler2D uRip;     // R8    : 風紋タイル
 uniform vec2 uGrid, uRes, uRipDir;
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
+uniform float uView, uRipScale, uRipAmp, uHs;   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
 uniform vec3 uL;
 out vec4 o;
 
-const float RIP_AMP = 0.4;
-const float RIP_SCALE = 3.0;
 
 vec3 S(vec2 g){
   g = clamp(g, vec2(0.0), uGrid - 1.0);
@@ -533,23 +654,24 @@ void main(){
   vec2 grad = vec2(hr - hl, hd - hu) / 2.8;
   float lap = hl + hr + hu + hd - 4.0 * c.x;
 
-  vec2 wq = cp + (vec2(vnoise(cp * 0.004), vnoise(cp * 0.004 + 17.0)) - 0.5) * 40.0;
+  vec2 cs = cp / uView;                                   // 凹凸用の座標（砂粒は cp のまま）
+  vec2 wq = cp + (vec2(vnoise(cs * 0.004), vnoise(cs * 0.004 + 17.0)) - 0.5) * 40.0 * uView;
   vec2 pd = vec2(-uRipDir.y, uRipDir.x);
-  vec2 q = vec2(dot(wq, uRipDir), dot(wq, pd)) / RIP_SCALE;
+  vec2 q = vec2(dot(wq, uRipDir), dot(wq, pd)) / uRipScale;
   float rp = ripT(q);
   float ra = ripT(q + vec2(0.5, 0.0)) - ripT(q - vec2(0.5, 0.0));
   float rb = ripT(q + vec2(0.0, 0.5)) - ripT(q - vec2(0.0, 0.5));
-  vec2 rgrad = (ra * uRipDir + rb * pd) / RIP_SCALE * uCell;
-  float rm = RIP_AMP * c.z;
+  vec2 rgrad = (ra * uRipDir + rb * pd) / uRipScale * uCell;
+  float rm = uRipAmp * c.z;
   float hgt = c.x + rm * rp;
   grad += rm * rgrad;
 
   vec2 r = rnd2(cp), r2 = rnd2(cp + vec2(4099.0, 7919.0));
   float clump = vnoise(cp * 0.35);
-  float cover = step(r2.x, smoothstep(0.1, 0.9, c.x));
+  float cover = step(r2.x, smoothstep(0.1 * uHs, 0.9 * uHs, c.x));
   vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
   float diff = max(dot(n, uL), 0.0);
-  float shadow = 1.0 - 0.85 * smoothstep(0.03, 1.0, c.y);
+  float shadow = 1.0 - 0.85 * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
   float alb = 0.52 + 0.06 * (clump - 0.5) + 0.17 * pow(r.x, 4.0);
   if (r.y > 0.975) alb += 0.11;
   alb = mix(0.5, alb, cover);
@@ -562,7 +684,7 @@ void main(){
   if (uTextOn > 0.5) {
     vec4 tm = texture(uText, px / uRes);
     if (tm.a > 0.0) {
-      float bury = step(r2.y, smoothstep(uZt - 0.5, uZt + 0.45, hgt));
+      float bury = step(r2.y, smoothstep(uZt - 0.5 * uHs, uZt + 0.45 * uHs, hgt));
       col = mix(col, tm.rgb, tm.a * (1.0 - bury));
     }
   }
@@ -584,6 +706,10 @@ gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2
 gl.uniform3f(U('uL'), L[0], L[1], L[2]);
 gl.uniform2f(U('uRipDir'), WUX, WUY);
 gl.uniform1f(U('uCell'), CELL);
+gl.uniform1f(U('uView'), VIEW_SCALE);
+gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE);
+gl.uniform1f(U('uRipAmp'), 0.4 / TK);
+gl.uniform1f(U('uHs'), 1 / TK);
 gl.uniform1f(uTextOn, 0);
 gl.bindVertexArray(gl.createVertexArray());
 
@@ -601,11 +727,11 @@ const ripTex = makeTex(2, gl.LINEAR, gl.REPEAT);
 const textTex = makeTex(1, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const tex = makeTex(0, gl.NEAREST, gl.CLAMP_TO_EDGE);
 
-function uploadRipples() {
+function uploadRipples(tile) {
   gl.activeTexture(gl.TEXTURE2);
   gl.bindTexture(gl.TEXTURE_2D, ripTex);
   resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, RIP_N, RIP_N, 0, gl.RED, gl.UNSIGNED_BYTE, genRipples());
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, RIP_N, RIP_N, 0, gl.RED, gl.UNSIGNED_BYTE, tile);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.activeTexture(gl.TEXTURE0);
 }
@@ -641,10 +767,11 @@ function scheduleMask() {
   requestAnimationFrame(() => { maskQueued = false; drawMask(); });
 }
 
-function imageRect(img) {   // object-fit: contain / object-position: 50% 100% を考慮した、実際に絵がある範囲
+function imageRect(img) {   // object-fit: contain と object-position を考慮した、実際に絵がある範囲
   const r = img.getBoundingClientRect(), nw = img.naturalWidth, nh = img.naturalHeight;
   const s = Math.min(r.width / nw, r.height / nh), w = nw * s, hh = nh * s;
-  return { x: r.left + (r.width - w) / 2, y: r.top + (r.height - hh), w, h: hh };
+  const pos = (getComputedStyle(img).objectPosition || '50% 50%').split(' ').map(v => v.endsWith('%') ? parseFloat(v) / 100 : 0.5);
+  return { x: r.left + (r.width - w) * pos[0], y: r.top + (r.height - hh) * (pos[1] === undefined ? 0.5 : pos[1]), w, h: hh };
 }
 
 function drawMask() {
@@ -781,7 +908,7 @@ function hNear(x, y) {
 }
 function processInput() {
   const r = BRUSH_SIZE / CELL;
-  const depthBase = r * BRUSH_DEPTH;
+  const depthBase = r * BRUSH_DEPTH / TK;
   const sp = Math.max(0.5, r * 0.3);
   for (const [id, p] of ptrs) {
     const q = p.q;
@@ -831,7 +958,7 @@ function frame(now) {
 // R キーで地形を作り直す
 window.addEventListener('keydown', e => {
   if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
-    enqueue(async () => { useSeed(true); uploadRipples(); await alloc(W, H, false); needDraw = true; wake(); });
+    enqueue(async () => { useSeed(true); await alloc(W, H, false); needDraw = true; wake(); });
   }
 });
 let rt = 0;
@@ -841,14 +968,13 @@ window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() =
 // 開始
 // ===========================================================================
 useSeed(false);
-uploadRipples();
 enqueue(async () => {
   await resize(false);
   docEl.classList.add('sand-ready');
   if (textRoot) {
-    // Web フォントの読み込みを待ってから文字を描く（最大 2 秒）
+    // Web フォントの読み込みを少しだけ待ってから文字を描く（間に合わなければ読み込み後に描き直す）
     if (document.fonts && document.fonts.ready) {
-      await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2000))]);
+      await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 500))]);
     }
     drawMask();
     if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', scheduleMask);
