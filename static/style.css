@@ -1,17 +1,17 @@
 /* ==========================================================================
    My Site — スタイル
    背景は sand.js が描く砂（<canvas id="sand">）。文字は sand.html と同じ
-   しっぽり明朝・ピンク（#ff2850）が基本です。色は :root の変数で変えられます。
+   しっぽり明朝・赤（#be0a2d）が基本です。色は :root の変数で変えられます。
    ========================================================================== */
 :root {
-  --ink: #ff2850;                      /* 文字のピンク rgb(255,40,80) */
-  --sand: #c4c4c4;                     /* 砂が描かれるまでの背景色 */
+  --ink: #be0a2d;                      /* 文字の色 rgb(190,10,45) */
+  --sand: #d2d2d2;                     /* 砂が描かれるまでの背景色 */
   --text: #26211f;
-  --muted: #5b5450;
+  --muted: #403a37;
   --line: rgba(0, 0, 0, 0.16);
   --code-bg: rgba(0, 0, 0, 0.07);
-  --ink-soft: rgba(255, 40, 80, 0.13);
-  --mark: rgba(255, 40, 80, 0.22);
+  --ink-soft: rgba(190, 10, 45, 0.12);
+  --mark: rgba(190, 10, 45, 0.2);
   --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -165,7 +165,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .table-wrap { overflow-x: auto; margin: 0 0 1.4em; }
 .prose table { border-collapse: collapse; width: 100%; font-size: .93rem; }
 .prose th, .prose td { border-bottom: 1px solid var(--line); padding: .5em .8em; text-align: left; }
-.prose th { border-bottom-color: rgba(255, 40, 80, .5); font-weight: 600; }
+.prose th { border-bottom-color: rgba(190, 10, 45, .5); font-weight: 600; }
 .unresolved { color: var(--muted); border-bottom: 1px dashed var(--muted); }
 .missing { color: #b3261e; font-size: .9em; }
 .file-link::before { content: "📎 "; }

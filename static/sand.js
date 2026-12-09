@@ -33,7 +33,7 @@ const BRUSH_SIZE = 80;       // ブラシの太さ（直径、CSS px）
 const BRUSH_DEPTH = 1.0;     // 深さ（太さに対する比）
 const WIND = 0.12;           // 風の強さ 0..1（掘った跡が埋まる速さ。0.35 にすると約 3 倍速く戻る）
 // 文字（Home）
-const INK = '#ff2850';       // 砂の中の文字の色 rgb(255,40,80)
+const INK = '#be0a2d';       // 砂の中の文字の色 rgb(190,10,45)
 const BURY = 0.55;           // 埋もれ具合 0..1（大きいほど多く埋もれる）
 
 let rs = 1;
@@ -674,10 +674,10 @@ void main(){
   vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
   float diff = max(dot(n, uL), 0.0);
   float shadow = 1.0 - 0.85 * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
-  float alb = 0.80 + 0.06 * (clump - 0.5) + 0.14 * pow(r.x, 4.0);   // 砂の明るさ（大きいほど明るい）
+  float alb = 0.86 + 0.06 * (clump - 0.5) + 0.12 * pow(r.x, 4.0);   // 砂の明るさ（大きいほど明るい）
   if (r.y > 0.975) alb += 0.08;
-  alb = mix(0.72, alb, cover);
-  vec3 col = vec3(alb) * (0.46 + 0.86 * diff * shadow);           // 環境光 + 日の光
+  alb = mix(0.78, alb, cover);
+  vec3 col = vec3(alb) * (0.52 + 0.86 * diff * shadow);           // 環境光 + 日の光
   col *= 1.0 - clamp(lap * 0.12, -0.08, 0.3);
   float spec = pow(max(reflect(-uL, n).z, 0.0), 30.0);
   col += spec * step(0.94, r.x) * shadow * 0.15 * cover;
