@@ -231,6 +231,9 @@ details.callout[open] > summary { margin-bottom: .3em; }
   background: rgba(14, 13, 13, .94);
 }
 .lightbox[hidden] { display: none; }
+.lightbox-loading { position: absolute; top: 50%; left: 0; right: 0; margin: 0; text-align: center; color: #bbb; font-size: .9rem; letter-spacing: .1em; display: none; }
+.lightbox.loading .lightbox-loading { display: block; }
+.lightbox.loading figure { visibility: hidden; }
 .lightbox figure { margin: 0; display: flex; flex-direction: column; align-items: center; max-width: 100%; }
 .lightbox img { max-width: 100%; max-height: 84vh; object-fit: contain; }
 .lightbox-caption { color: #f1ece8; margin: 12px 0 0; font-size: .95rem; letter-spacing: .08em; text-align: center; }

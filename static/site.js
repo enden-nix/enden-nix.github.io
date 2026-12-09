@@ -13,6 +13,7 @@ function build() {
   box.innerHTML =
     '<button type="button" class="lightbox-close" aria-label="閉じる">&times;</button>' +
     '<button type="button" class="lightbox-prev" aria-label="前の画像">&#8249;</button>' +
+    '<p class="lightbox-loading">読み込み中…</p>' +
     '<figure><img alt=""><figcaption class="lightbox-caption"></figcaption></figure>' +
     '<button type="button" class="lightbox-next" aria-label="次の画像">&#8250;</button>';
   document.body.appendChild(box);
@@ -31,13 +32,11 @@ function build() {
 function show(i) {
   current = (i + list.length) % list.length;
   const it = list[current], img = box.querySelector('img');
-  // 大きい画像が届くまでは、サムネイルを広げて見せておく
-  img.src = it.thumb || it.src;
-  if (it.thumb && it.thumb !== it.src) {
-    const big = new Image();
-    big.onload = () => { if (list[current] === it) img.src = it.src; };
-    big.src = it.src;
-  }
+  // 軽量版の画像を表示する（届くまでは「読み込み中」を出す。サムネイルは使わない）
+  box.classList.add('loading');
+  img.onload = () => { if (list[current] === it) box.classList.remove('loading'); };
+  img.src = it.src;
+  if (img.complete && img.naturalWidth) box.classList.remove('loading');
   img.alt = it.alt || it.caption || '';
   const cap = box.querySelector('.lightbox-caption');
   cap.textContent = it.caption || '';
