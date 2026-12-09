@@ -1,0 +1,857 @@
+/* ============================================================================
+   sand.js — 背景の砂（WebGL2）  ※ sand.html をもとにサイト用に組み直したもの
+   ----------------------------------------------------------------------------
+   ・全ページ : 画面いっぱいに砂丘を描く。マウスや指でなぞると砂が掘れ、風で少しずつ元に戻る
+   ・Home だけ: #sand-text の中の文字と画像を「砂の中」に描き込み、砂に埋もれて見えるようにする
+               （DOM の文字は透明にして、リンクのクリックや読み上げ用に残す）
+   ・R キー   : 地形を作り直す
+   WebGL2 が使えないときは何もしない（ページは普通に表示される）
+   ========================================================================== */
+(() => {
+'use strict';
+const cv = document.getElementById('sand');
+if (!cv) return;
+const docEl = document.documentElement;
+const textRoot = document.getElementById('sand-text');   // Home のみ
+
+// ===========================================================================
+// 設定
+// ===========================================================================
+const MAX_CELLS = 300000;    // 地形データのセル数の上限
+const CELL = Math.max(2, Math.sqrt(screen.width * screen.height / MAX_CELLS));  // 1セル = CSS px
+const TALUS = 1.05;          // 隣接セル間の最大高低差（安息角）
+const RELAX_PASSES = 3;
+const ELEV = 26 * Math.PI / 180;               // 光の仰角（左上から）
+const KD = Math.tan(ELEV) * Math.SQRT2;
+const L = [-Math.cos(ELEV) * Math.SQRT1_2, -Math.cos(ELEV) * Math.SQRT1_2, Math.sin(ELEV)];
+const WIND_DIR = 0.22;       // 基本の風向き（rad, 0 = 左→右）
+const TAN_SHADOW = 0.27;     // 風下の陰の角度 tan(15°)
+const SIM_HZ = 20;
+const RIP_N = 256;           // 風紋タイルの大きさ
+const BRUSH_SIZE = 40;       // ブラシの太さ（CSS px）
+const BRUSH_DEPTH = 1.0;     // 深さ（太さに対する比）
+const WIND = 0.35;           // 風の強さ 0..1（埋まる速さ）
+// 文字（Home）
+const INK = '#ff506e';       // 砂の中の文字の色
+const INK_HOVER = '#ffc8d3'; // マウスを乗せたリンクの色
+const BURY = 0.55;           // 埋もれ具合 0..1（大きいほど多く埋もれる）
+
+const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
+if (!gl) return;
+
+let rs = 1;
+const rand = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >>> 0) / 4294967296; };
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// 重い計算の合間にブラウザへ制御を返す（ページが固まらないように）
+const mc = new MessageChannel(), waiters = [];
+mc.port1.onmessage = () => { const r = waiters.shift(); if (r) r(); };
+const yieldNow = () => new Promise(r => { waiters.push(r); mc.port2.postMessage(0); });
+
+// ===========================================================================
+// ノイズ
+// ===========================================================================
+function makeNoise(seed) {
+  const perm = new Uint8Array(256), p = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) perm[i] = i;
+  let s = (seed >>> 0) || 1;
+  const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 255; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+  for (let i = 0; i < 512; i++) p[i] = perm[i & 255];
+  const grad = (h, x, y) => {
+    switch (h & 7) {
+      case 0: return  x + y; case 1: return -x + y; case 2: return x - y; case 3: return -x - y;
+      case 4: return  x;     case 5: return -x;     case 6: return y;     default: return -y;
+    }
+  };
+  return (x, y) => {
+    const X = Math.floor(x), Y = Math.floor(y);
+    x -= X; y -= Y;
+    const xi = X & 255, yi = Y & 255;
+    const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10);
+    const aa = p[p[xi] + yi], ab = p[p[xi] + yi + 1], ba = p[p[xi + 1] + yi], bb = p[p[xi + 1] + yi + 1];
+    const g1 = grad(aa, x, y), g2 = grad(ba, x - 1, y), g3 = grad(ab, x, y - 1), g4 = grad(bb, x - 1, y - 1);
+    const l1 = g1 + u * (g2 - g1), l2 = g3 + u * (g4 - g3);
+    return l1 + v * (l2 - l1);
+  };
+}
+let noise, seedI = 1;
+function hash3(i, j, k) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k + seedI, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+// 同じタブの中ではページを移動しても同じ地形になるよう、種を覚えておく
+function useSeed(fresh) {
+  let sd = null;
+  if (!fresh) { try { const v = sessionStorage.getItem('sand-seed'); if (v) sd = Number(v) >>> 0; } catch (_) {} }
+  if (sd === null) {
+    sd = (Math.random() * 4294967296) >>> 0;
+    try { sessionStorage.setItem('sand-seed', String(sd)); } catch (_) {}
+  }
+  noise = makeNoise(sd); seedI = sd | 0; rs = sd || 1;
+}
+
+const F_PSI = 1 / 260;
+const psi = (x, y) => noise(x * F_PSI, y * F_PSI) + 0.45 * noise(x * F_PSI * 2.1 + 5.2, y * F_PSI * 2.1 + 1.7);
+function curl(x, y, out) {
+  const e = 1.5;
+  out[0] =  (psi(x, y + e) - psi(x, y - e)) / (2 * e) / F_PSI;
+  out[1] = -(psi(x + e, y) - psi(x - e, y)) / (2 * e) / F_PSI;
+}
+
+function lattice(cs, nW, nH, salt) {
+  const m = 3, nx = Math.ceil(nW / cs) + 2 * m + 1, ny = Math.ceil(nH / cs) + 2 * m + 1;
+  const px = new Float32Array(nx * ny), py = new Float32Array(nx * ny), a = new Float32Array(nx * ny), b = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i, gi = i - m, gj = j - m;
+    px[k] = (gi + 0.1 + 0.8 * hash3(gi, gj, salt)) * cs;
+    py[k] = (gj + 0.1 + 0.8 * hash3(gi, gj, salt + 1)) * cs;
+    a[k] = hash3(gi, gj, salt + 2); b[k] = hash3(gi, gj, salt + 3);
+  }
+  return { cs, m, nx, ny, px, py, a, b };
+}
+
+// ===========================================================================
+// 地形生成（カールノイズのうねり + 稜線網 + バルハン + 領域ごとに性質の違うフラクタル）
+// ===========================================================================
+function regionLattice(cs, nW, nH, salt) {
+  const Lt = lattice(cs, nW, nH, salt), n = Lt.nx * Lt.ny;
+  const P = { f0: new Float32Array(n), lac: new Float32Array(n), gain: new Float32Array(n), amp: new Float32Array(n),
+              type: new Uint8Array(n), ox: new Float32Array(n), oy: new Float32Array(n), dune: new Float32Array(n), rip: new Float32Array(n) };
+  for (let j = 0; j < Lt.ny; j++) for (let i = 0; i < Lt.nx; i++) {
+    const k = j * Lt.nx + i, gi = i - Lt.m, gj = j - Lt.m, r = t => hash3(gi, gj, salt + 10 + t);
+    P.f0[k] = 1 / (70 + 230 * r(0) * r(0));
+    P.lac[k] = 1.6 + 1.6 * r(1);
+    P.gain[k] = 0.28 + 0.42 * r(2);
+    P.amp[k] = 1.2 + 6.5 * r(3) * r(3);
+    const t = r(4); P.type[k] = t < 0.45 ? 0 : t < 0.75 ? 1 : 2;
+    P.ox[k] = r(5) * 500; P.oy[k] = r(6) * 500;
+    P.dune[k] = 0.3 + 1.2 * r(7);
+    P.rip[k] = 0.25 + 0.75 * r(8);
+  }
+  Object.assign(Lt, P);
+  return Lt;
+}
+function regionFbm(P, q, x, y) {
+  let f = P.f0[q], a = P.amp[q], sum = 0;
+  const lac = P.lac[q], gain = P.gain[q], type = P.type[q], ox = P.ox[q], oy = P.oy[q];
+  for (let o = 0; o < 8 && f < 0.2; o++) {
+    let n = noise(x * f + ox + o * 17.1, y * f + oy + o * 31.7);
+    if (type === 1) { n = 1 - Math.abs(n) * 1.4; n = n * n - 0.35; }
+    else if (type === 2) n = Math.abs(n) * 1.7 - 0.55;
+    const aa = a < 0.14 / f ? a : 0.14 / f;
+    sum += aa * n;
+    a *= gain; f *= lac;
+  }
+  return sum;
+}
+const WUX = Math.cos(WIND_DIR), WUY = Math.sin(WIND_DIR);
+const nbQ = new Int32Array(25), nbD = new Float32Array(25);
+
+async function genTerrain(nW, nH) {
+  const G = 4, gw = Math.ceil(nW / G) + 2, gh = Math.ceil(nH / G) + 2;
+  const cwx = new Float32Array(gw * gh), cwy = new Float32Array(gw * gh), clo = new Float32Array(gw * gh);
+  const c = [0, 0];
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const x = i * G, y = j * G;
+    let px = x, py = y;
+    for (let k = 0; k < 2; k++) { curl(px, py, c); px += c[0] * 9; py += c[1] * 9; }
+    const k = j * gw + i;
+    cwx[k] = px - x; cwy[k] = py - y;
+    clo[k] = noise(px / 300 + 11.3, py / 300 + 7.1) + 0.4 * noise(px / 130 + 3.1, py / 130 + 9.4);
+  }
+  const R = lattice(125, nW, nH, 101);
+  const B = lattice(175, nW, nH, 202);
+  const RG = regionLattice(210, nW, nH, 303);
+  const out = new Float32Array(nW * nH), rip = new Float32Array(nW * nH);
+  let y = 0;
+  while (y < nH) {
+    const started = performance.now();
+    for (; y < nH && performance.now() - started < 10; y++) {
+      const fy = y / G, j0 = fy | 0, ty = fy - j0;
+      for (let x = 0; x < nW; x++) {
+        const fx = x / G, i0 = fx | 0, tx = fx - i0, k = j0 * gw + i0;
+        const bl = (A) => { const a = A[k] + (A[k + 1] - A[k]) * tx, b = A[k + gw] + (A[k + gw + 1] - A[k + gw]) * tx; return a + (b - a) * ty; };
+        const px = x + bl(cwx), py = y + bl(cwy), low = bl(clo);
+        let hgt = 5.0 + 2.0 * low, dunes = 0;
+        { // 稜線網（風に直交する砂丘列）
+          const gi = Math.floor(px / R.cs) + R.m, gj = Math.floor(py / R.cs) + R.m;
+          let f1 = 1e9, q1 = 0, n = 0;
+          for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++, n++) {
+            const q = (gj + dj) * R.nx + gi + di;
+            const dx = px - R.px[q], dy = py - R.py[q];
+            const a = dx * WUX + dy * WUY, b = (-dx * WUY + dy * WUX) * 0.42;
+            const d = Math.sqrt(a * a + b * b);
+            nbQ[n] = q; nbD[n] = d;
+            if (d < f1) { f1 = d; q1 = q; }
+          }
+          let best = 0;
+          for (let kk = 0; kk < 25; kk++) {
+            const q = nbQ[kk]; if (q === q1) continue;
+            const e = nbD[kk] - f1; if (e >= 75) continue;
+            const vx = R.px[q] - R.px[q1], vy = R.py[q] - R.py[q1], vl = Math.hypot(vx, vy) || 1;
+            const up = (vx * WUX + vy * WUY) / vl;
+            const wid = 17 + 58 * smooth(-0.45, 0.45, up);
+            const t = 1 - e / wid; if (t <= 0) continue;
+            const prof = up < 0 ? t * (0.35 + 0.65 * t) : t * t * (3 - 2 * t);
+            const v = (4.0 + 2.5 * (R.a[q1] + R.a[q])) * prof;
+            if (v > best) best = v;
+          }
+          dunes += best * (0.7 + 0.3 * low);
+        }
+        { // バルハン
+          const gi = Math.floor(px / B.cs) + B.m, gj = Math.floor(py / B.cs) + B.m;
+          let best = 0;
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            const q = (gj + dj) * B.nx + gi + di;
+            if (B.a[q] < 0.25) continue;
+            const sc = 0.55 + 0.9 * B.b[q];
+            const rx = (px - B.px[q]) / sc, ry = (py - B.py[q]) / sc;
+            const a = rx * WUX + ry * WUY, b = -rx * WUY + ry * WUX;
+            const ac = a - 0.016 * b * b;
+            const fa = ac < 0 ? Math.exp(-(ac / 46) * (ac / 46)) : Math.exp(-(ac / 13) * (ac / 13));
+            const fb = Math.exp(-(b / 40) * (b / 40));
+            const v = 10.5 * sc * fa * fb;
+            if (v > best) best = v;
+          }
+          dunes += best;
+        }
+        { // 領域ごとのフラクタル
+          const gi = Math.floor(px / RG.cs) + RG.m, gj = Math.floor(py / RG.cs) + RG.m;
+          let f1 = 1e9, n = 0;
+          for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++, n++) {
+            const q = (gj + dj) * RG.nx + gi + di;
+            const d = Math.hypot(px - RG.px[q], py - RG.py[q]);
+            nbQ[n] = q; nbD[n] = d; if (d < f1) f1 = d;
+          }
+          let ws = 0, fb = 0, dw = 0, rw = 0;
+          for (let kk = 0; kk < 9; kk++) {
+            const w = Math.exp(-(nbD[kk] - f1) / 16);
+            if (w < 0.02) continue;
+            const q = nbQ[kk];
+            ws += w; fb += w * regionFbm(RG, q, px, py); dw += w * RG.dune[q]; rw += w * RG.rip[q];
+          }
+          hgt += fb / ws + dunes * (dw / ws);
+          rip[y * nW + x] = rw / ws;
+        }
+        out[y * nW + x] = hgt > 1.4 ? hgt : 1.0 + 0.4 * Math.exp((hgt - 1.4) / 0.4);
+      }
+    }
+    if (y < nH) await yieldNow();
+  }
+  return { h: out, rip };
+}
+
+function rippleTarget(i, x, y, ux, uy) {
+  if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return 1;
+  const gx = (h[i + 1] - h[i - 1]) * 0.5, gy = (h[i + W] - h[i - W]) * 0.5;
+  const along = gx * ux + gy * uy, st = gx * gx + gy * gy;
+  return (1 - smooth(0.22, 0.5, -along)) * (1 - smooth(0.35, 0.7, st));
+}
+
+// 風紋: 異方性のチューリングパターン
+function genRipples() {
+  const N = RIP_N, M = N - 1, n = N * N;
+  let u = new Float32Array(n), a = new Float32Array(n), b = new Float32Array(n), t = new Float32Array(n);
+  for (let i = 0; i < n; i++) u[i] = rand() * 2 - 1;
+  const boxH = (s, d, r) => { const inv = 1 / (2 * r + 1);
+    for (let y = 0; y < N; y++) { const o = y * N; let sum = 0;
+      for (let x = -r; x <= r; x++) sum += s[o + (x & M)];
+      for (let x = 0; x < N; x++) { d[o + x] = sum * inv; sum += s[o + ((x + r + 1) & M)] - s[o + ((x - r) & M)]; } } };
+  const boxV = (s, d, r) => { const inv = 1 / (2 * r + 1);
+    for (let x = 0; x < N; x++) { let sum = 0;
+      for (let y = -r; y <= r; y++) sum += s[((y & M) * N) + x];
+      for (let y = 0; y < N; y++) { d[y * N + x] = sum * inv; sum += s[(((y + r + 1) & M) * N) + x] - s[(((y - r) & M) * N) + x]; } } };
+  const blur = (s, d, rx, ry) => { boxH(s, t, rx); boxV(t, d, ry); boxH(d, t, rx); boxV(t, d, ry); };
+  for (let it = 0; it < 45; it++) {
+    blur(u, a, 1, 9); blur(u, b, 3, 16);
+    let mean = 0;
+    for (let i = 0; i < n; i++) { u[i] += a[i] > b[i] ? 0.25 : -0.25; mean += u[i]; }
+    mean /= n; let mx = 0;
+    for (let i = 0; i < n; i++) { u[i] -= mean; const v = Math.abs(u[i]); if (v > mx) mx = v; }
+    for (let i = 0; i < n; i++) u[i] /= mx;
+  }
+  blur(u, a, 1, 1);
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = Math.round((a[i] - lo) / (hi - lo) * 255);
+  return out;
+}
+
+// ===========================================================================
+// 地形データ
+//   h: 砂の高さ  m: 風紋の強さ  t0/m0: 風が戻そうとする自然な地形  hz: 影  buf: GPU へ送るデータ
+// ===========================================================================
+let W = 0, H = 0, h = null, m, t0, m0, hz, buf, hMax = 0, ZT = 8;
+let cx0, cy0, cx1, cy1, ax0, ay0, ax1, ay1, hx0, hy0, hx1, hy1;
+
+async function alloc(nW, nH, keep) {
+  const res = await genTerrain(nW, nH);
+  const oldH = h, oldM = m, oW = W, oH = H;
+  W = nW; H = nH; h = res.h; m = new Float32Array(W * H);
+  const ripW = res.rip;
+  hz = new Float32Array(W * H); buf = new Float32Array(W * H * 3);
+  ax0 = 0; ay0 = 0; ax1 = W - 1; ay1 = H - 1;
+  for (let k = 0; k < 4; k++) { relax(); if (ax0 > ax1) break; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    m[i] = rippleTarget(i, x, y, WUX, WUY) * ripW[i] * (0.6 + 0.4 * smooth(-0.4, 0.4, noise(x / 90 + 40, y / 90 + 40)));
+  }
+  t0 = h.slice(); m0 = m.slice();
+  if (keep && oldH) {                  // リサイズ時は掘った跡を残す
+    const cw = Math.min(oW, W), ch = Math.min(oH, H);
+    for (let y = 0; y < ch; y++) { h.set(oldH.subarray(y * oW, y * oW + cw), y * W); m.set(oldM.subarray(y * oW, y * oW + cw), y * W); }
+    hx0 = 0; hy0 = 0; hx1 = cw - 1; hy1 = ch - 1;
+  } else { hx0 = hy0 = Infinity; hx1 = hy1 = -Infinity; }
+  hMax = 0;
+  for (let i = 0; i < h.length; i++) if (h[i] > hMax) hMax = h[i];
+  { // 文字の浮かぶ高さ（BURY の割合くらいが埋もれる）
+    const smp = new Float32Array(20000);
+    for (let i = 0; i < smp.length; i++) smp[i] = t0[(Math.random() * t0.length) | 0];
+    smp.sort(); ZT = smp[(smp.length * BURY) | 0];
+  }
+  computeShadow(0, 0, W - 1, H - 1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  resetUnpack();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, W, H, 0, gl.RGB, gl.FLOAT, buf);
+  ax0 = ay0 = Infinity; ax1 = ay1 = -Infinity; clearChanged();
+}
+function resetUnpack() {
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+}
+
+function computeShadow(x0, y0, x1, y1) {
+  for (let y = y0; y <= y1; y++) {
+    let i = y * W + x0, x = x0;
+    if (y === 0 || x === 0) { const v = h[i]; hz[i] = v; buf[3 * i] = v; buf[3 * i + 1] = 0; buf[3 * i + 2] = m[i]; i++; x++; }
+    if (y === 0) { for (; x <= x1; x++, i++) { const v = h[i]; hz[i] = v; buf[3 * i] = v; buf[3 * i + 1] = 0; buf[3 * i + 2] = m[i]; } continue; }
+    for (let j = i - W - 1, k = 3 * i; x <= x1; x++, i++, j++, k += 3) {
+      const v = h[i], p = hz[j] - KD, z = p > v ? p : v;
+      hz[i] = z; buf[k] = v; buf[k + 1] = z - v; buf[k + 2] = m[i];
+    }
+  }
+}
+
+function clearChanged() { cx0 = cy0 = Infinity; cx1 = cy1 = -Infinity; }
+function markChanged(x0, y0, x1, y1) { if (x0 < cx0) cx0 = x0; if (y0 < cy0) cy0 = y0; if (x1 > cx1) cx1 = x1; if (y1 > cy1) cy1 = y1; }
+function markActive(x0, y0, x1, y1) {
+  if (x0 < ax0) ax0 = x0; if (y0 < ay0) ay0 = y0; if (x1 > ax1) ax1 = x1; if (y1 > ay1) ay1 = y1;
+  if (x0 < hx0) hx0 = x0; if (y0 < hy0) hy0 = y0; if (x1 > hx1) hx1 = x1; if (y1 > hy1) hy1 = y1;
+}
+
+// ===========================================================================
+// 指で押し込む（押しのけた砂は周囲へ）
+// ===========================================================================
+let scrIdx = new Int32Array(4096), scrW = new Float32Array(4096);
+function stamp(cx, cy, r, ref, depth, dx, dy) {
+  const r2 = r * r, tip = ref - depth;
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
+  let removed = 0;
+  for (let y = y0; y <= y1; y++) {
+    const ddy = y - cy;
+    for (let x = x0; x <= x1; x++) {
+      const ddx = x - cx, d2 = ddx * ddx + ddy * ddy;
+      if (d2 >= r2) continue;
+      const q = Math.sqrt(d2 / r2), e = q < 0.5 ? 0 : (q - 0.5) / 0.5;
+      let T = tip + depth * 1.2 * (1 - Math.sqrt(1 - e * e));
+      if (T < 0) T = 0;
+      const i = y * W + x;
+      if (h[i] > T) { removed += h[i] - T; h[i] = T; m[i] = 0; }
+    }
+  }
+  if (removed <= 0) return;
+  const R0 = r * 0.8, R1 = r * 2.0 + 1.5, span = R1 - R0;
+  const bx0 = Math.max(0, Math.floor(cx - R1)), bx1 = Math.min(W - 1, Math.ceil(cx + R1));
+  const by0 = Math.max(0, Math.floor(cy - R1)), by1 = Math.min(H - 1, Math.ceil(cy + R1));
+  const need = (bx1 - bx0 + 1) * (by1 - by0 + 1);
+  if (need > scrIdx.length) { scrIdx = new Int32Array(need); scrW = new Float32Array(need); }
+  const moving = dx !== 0 || dy !== 0;
+  let n = 0, sum = 0;
+  for (let y = by0; y <= by1; y++) {
+    const ddy = y - cy;
+    for (let x = bx0; x <= bx1; x++) {
+      const ddx = x - cx, d = Math.sqrt(ddx * ddx + ddy * ddy);
+      if (d <= R0 || d >= R1) continue;
+      const t = (d - R0) / span;
+      let w = Math.sin(Math.PI * t) * (1.2 - t);
+      if (moving) {
+        const fw = (ddx * dx + ddy * dy) / d;
+        const side = Math.sqrt(Math.max(0, 1 - fw * fw));
+        w *= Math.max(0.02, 1 + 0.9 * fw) * (0.6 + 0.8 * side);
+      }
+      scrIdx[n] = y * W + x; scrW[n] = w; sum += w; n++;
+    }
+  }
+  if (sum > 0) {
+    const k = removed / sum;
+    for (let j = 0; j < n; j++) {
+      const i = scrIdx[j], add = scrW[j] * k, v = h[i] + add;
+      h[i] = v; if (v > hMax) hMax = v;
+      m[i] *= Math.max(0, 1 - add * 1.5);
+    }
+  }
+  markChanged(bx0, by0, bx1, by1);
+  markActive(bx0, by0, bx1, by1);
+}
+
+let frameNo = 0;
+function relax() {
+  if (ax0 > ax1) return;
+  const x0 = Math.max(0, ax0 - 2), x1 = Math.min(W - 1, ax1 + 2);
+  const y0 = Math.max(0, ay0 - 2), y1 = Math.min(H - 1, ay1 + 2);
+  let nx0 = Infinity, ny0 = Infinity, nx1 = -Infinity, ny1 = -Infinity;
+  const EPS = 2e-3;
+  for (let pass = 0; pass < RELAX_PASSES; pass++) {
+    const rev = (frameNo + pass) & 1;
+    for (let yy = y0; yy <= y1; yy++) {
+      const y = rev ? y1 - (yy - y0) : yy;
+      for (let xx = x0; xx <= x1; xx++) {
+        const x = rev ? x1 - (xx - x0) : xx;
+        const i = y * W + x;
+        if (x < x1) {
+          const d = h[i] - h[i + 1];
+          if (d > TALUS || d < -TALUS) {
+            const t = (d > 0 ? d - TALUS : d + TALUS) * 0.45;
+            h[i] -= t; h[i + 1] += t;
+            if (t > EPS || t < -EPS) { if (x < nx0) nx0 = x; if (x + 1 > nx1) nx1 = x + 1; if (y < ny0) ny0 = y; if (y > ny1) ny1 = y; }
+          }
+        }
+        if (y < y1) {
+          const d = h[i] - h[i + W];
+          if (d > TALUS || d < -TALUS) {
+            const t = (d > 0 ? d - TALUS : d + TALUS) * 0.45;
+            h[i] -= t; h[i + W] += t;
+            if (t > EPS || t < -EPS) { if (x < nx0) nx0 = x; if (x > nx1) nx1 = x; if (y < ny0) ny0 = y; if (y + 1 > ny1) ny1 = y + 1; }
+          }
+        }
+      }
+    }
+  }
+  if (nx0 <= nx1) { ax0 = nx0; ay0 = ny0; ax1 = nx1; ay1 = ny1; markChanged(nx0, ny0, nx1, ny1); }
+  else { ax0 = ay0 = Infinity; ax1 = ay1 = -Infinity; }
+}
+
+// ===========================================================================
+// 風（乱した所だけを、少しずつ自然な地形へ戻す）
+// ===========================================================================
+let windT = 0, windUx = WUX, windUy = WUY, gust = 0.5;
+function updateWind(dt) {
+  windT += dt;
+  const a = WIND_DIR + 0.3 * Math.sin(windT * 0.043) + 0.12 * Math.sin(windT * 0.11 + 1.3);
+  windUx = Math.cos(a); windUy = Math.sin(a);
+  const g = Math.sin(windT * 0.37) * Math.sin(windT * 0.23 + 2.0) + 0.3 * Math.sin(windT * 1.7);
+  gust = Math.min(1, Math.max(0, 0.5 + 0.5 * g));
+}
+const LEE_D = [2, 4, 7, 11], leeOx = new Int32Array(4), leeOy = new Int32Array(4), leeT = LEE_D.map(d => TAN_SHADOW * d);
+function setLee(ux, uy) { for (let k = 0; k < 4; k++) { leeOx[k] = Math.round(-ux * LEE_D[k]); leeOy[k] = Math.round(-uy * LEE_D[k]); } }
+function inLee(x, y, v) {
+  for (let k = 0; k < 4; k++) {
+    const sx = x + leeOx[k], sy = y + leeOy[k];
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+    if (h[sy * W + sx] - v > leeT[k]) return true;
+  }
+  return false;
+}
+function heal(dt, s) {
+  if (hx0 > hx1) return;
+  setLee(windUx, windUy);
+  const k = 0.03 * Math.exp(4.4 * s) * (0.6 + 0.4 * gust) * dt;
+  const x0 = Math.max(0, hx0), x1 = Math.min(W - 1, hx1), y0 = Math.max(0, hy0), y1 = Math.min(H - 1, hy1);
+  let nx0 = Infinity, ny0 = Infinity, nx1 = -Infinity, ny1 = -Infinity;
+  for (let y = y0; y <= y1; y++) {
+    let i = y * W + x0;
+    for (let x = x0; x <= x1; x++, i++) {
+      const d = t0[i] - h[i], dm = m0[i] - m[i];
+      if (d > 0.015 || d < -0.015) {
+        const lee = d > 0 && inLee(x, y, h[i]);
+        const r = k * (d > 0 ? (lee ? 2.0 : 0.6) : 1.0) * (0.3 + 1.4 * rand());
+        let st = d * (r < 1 ? r : 1) + (d > 0 ? 0.5 : -0.5) * k;
+        if (st > d === d > 0) st = d;
+        h[i] += st;
+        if (x < nx0) nx0 = x; if (x > nx1) nx1 = x; if (y < ny0) ny0 = y; if (y > ny1) ny1 = y;
+      } else h[i] = t0[i];
+      if (dm > 0.02 || dm < -0.02) {
+        const near = 1 - smooth(0.1, 1.2, Math.abs(d));
+        m[i] += dm * Math.min(1, k * 1.2 * near) + (dm > 0 ? 0.3 : -0.3) * k * near;
+        if ((m0[i] - m[i]) * dm < 0) m[i] = m0[i];
+        if (x < nx0) nx0 = x; if (x > nx1) nx1 = x; if (y < ny0) ny0 = y; if (y > ny1) ny1 = y;
+      } else m[i] = m0[i];
+    }
+  }
+  markChanged(x0, y0, x1, y1);
+  if (nx0 <= nx1) { hx0 = nx0; hy0 = ny0; hx1 = nx1; hy1 = ny1; } else { hx0 = hy0 = Infinity; hx1 = hy1 = -Infinity; }
+}
+
+// ===========================================================================
+// WebGL
+// ===========================================================================
+const VS = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const FS = `#version 300 es
+precision highp float; precision highp int;
+uniform highp sampler2D uH;      // RGB32F: 高さ, 影の深さ, 風紋の強さ
+uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（Home のみ）
+uniform lowp sampler2D uRip;     // R8    : 風紋タイル
+uniform vec2 uGrid, uRes, uRipDir;
+uniform float uScale, uDpr, uCell, uZt, uTextOn;
+uniform vec3 uL;
+out vec4 o;
+
+const float RIP_AMP = 0.4;
+const float RIP_SCALE = 3.0;
+
+vec3 S(vec2 g){
+  g = clamp(g, vec2(0.0), uGrid - 1.0);
+  vec2 f = floor(g), t = g - f;
+  ivec2 i = ivec2(f), m = ivec2(uGrid) - 1, j = min(i + 1, m);
+  vec3 a = texelFetch(uH, i, 0).rgb, b = texelFetch(uH, ivec2(j.x, i.y), 0).rgb;
+  vec3 c = texelFetch(uH, ivec2(i.x, j.y), 0).rgb, d = texelFetch(uH, j, 0).rgb;
+  return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+}
+uvec2 pcg2d(uvec2 v){
+  v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u;
+  v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; return v;
+}
+vec2 rnd2(vec2 p){ return vec2(pcg2d(uvec2(ivec2(floor(p))))) * (1.0 / 4294967295.0); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(rnd2(i).x, rnd2(i + vec2(1, 0)).x, u.x), mix(rnd2(i + vec2(0, 1)).x, rnd2(i + vec2(1, 1)).x, u.x), u.y);
+}
+float ripT(vec2 q){ return texture(uRip, q * (1.0 / ${RIP_N}.0)).r * 2.0 - 1.0; }
+void main(){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 cp = px / uDpr;
+  vec2 g = px * uScale - 0.5;
+  vec3 c = S(g);
+  float hl = S(g - vec2(1.4, 0)).x, hr = S(g + vec2(1.4, 0)).x;
+  float hu = S(g - vec2(0, 1.4)).x, hd = S(g + vec2(0, 1.4)).x;
+  vec2 grad = vec2(hr - hl, hd - hu) / 2.8;
+  float lap = hl + hr + hu + hd - 4.0 * c.x;
+
+  vec2 wq = cp + (vec2(vnoise(cp * 0.004), vnoise(cp * 0.004 + 17.0)) - 0.5) * 40.0;
+  vec2 pd = vec2(-uRipDir.y, uRipDir.x);
+  vec2 q = vec2(dot(wq, uRipDir), dot(wq, pd)) / RIP_SCALE;
+  float rp = ripT(q);
+  float ra = ripT(q + vec2(0.5, 0.0)) - ripT(q - vec2(0.5, 0.0));
+  float rb = ripT(q + vec2(0.0, 0.5)) - ripT(q - vec2(0.0, 0.5));
+  vec2 rgrad = (ra * uRipDir + rb * pd) / RIP_SCALE * uCell;
+  float rm = RIP_AMP * c.z;
+  float hgt = c.x + rm * rp;
+  grad += rm * rgrad;
+
+  vec2 r = rnd2(cp), r2 = rnd2(cp + vec2(4099.0, 7919.0));
+  float clump = vnoise(cp * 0.35);
+  float cover = step(r2.x, smoothstep(0.1, 0.9, c.x));
+  vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
+  float diff = max(dot(n, uL), 0.0);
+  float shadow = 1.0 - 0.85 * smoothstep(0.03, 1.0, c.y);
+  float alb = 0.52 + 0.06 * (clump - 0.5) + 0.17 * pow(r.x, 4.0);
+  if (r.y > 0.975) alb += 0.11;
+  alb = mix(0.5, alb, cover);
+  vec3 col = vec3(alb) * (0.28 + 0.98 * diff * shadow);
+  col *= 1.0 - clamp(lap * 0.12, -0.08, 0.3);
+  float spec = pow(max(reflect(-uL, n).z, 0.0), 30.0);
+  col += spec * step(0.94, r.x) * shadow * 0.15 * cover;
+
+  // 文字と画像（高さ uZt の平面にある。砂がそれより高い所では埋もれる）
+  if (uTextOn > 0.5) {
+    vec4 tm = texture(uText, px / uRes);
+    if (tm.a > 0.0) {
+      float bury = step(r2.y, smoothstep(uZt - 0.5, uZt + 0.45, hgt));
+      col = mix(col, tm.rgb, tm.a * (1.0 - bury));
+    }
+  }
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+function sh(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = n => gl.getUniformLocation(prog, n);
+const uGrid = U('uGrid'), uRes = U('uRes'), uScale = U('uScale'), uDpr = U('uDpr'), uZt = U('uZt'), uTextOn = U('uTextOn');
+gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2);
+gl.uniform3f(U('uL'), L[0], L[1], L[2]);
+gl.uniform2f(U('uRipDir'), WUX, WUY);
+gl.uniform1f(U('uCell'), CELL);
+gl.uniform1f(uTextOn, 0);
+gl.bindVertexArray(gl.createVertexArray());
+
+function makeTex(unit, filter, wrap) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  return t;
+}
+const ripTex = makeTex(2, gl.LINEAR, gl.REPEAT);
+const textTex = makeTex(1, gl.LINEAR, gl.CLAMP_TO_EDGE);
+const tex = makeTex(0, gl.NEAREST, gl.CLAMP_TO_EDGE);
+
+function uploadRipples() {
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, ripTex);
+  resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, RIP_N, RIP_N, 0, gl.RED, gl.UNSIGNED_BYTE, genRipples());
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
+function upload() {
+  if (cx0 > cx1) return;
+  const ext = Math.ceil(hMax / KD) + 2;
+  const x0 = Math.max(0, cx0), y0 = Math.max(0, cy0);
+  const x1 = Math.min(W - 1, cx1 + ext), y1 = Math.min(H - 1, cy1 + ext);
+  clearChanged();
+  computeShadow(x0, y0, x1, y1);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, W);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, gl.RGB, gl.FLOAT, buf);
+  resetUnpack();
+  needDraw = true;
+}
+
+// ===========================================================================
+// Home: ページの文字と画像を、砂の中に描き込む
+//   #sand-text の中の文字を 1 文字ずつ、画面上の位置を調べて同じ場所に描く。
+//   DOM の文字は透明にしておくので、リンクはそのままクリックできる。
+// ===========================================================================
+let tc = document.createElement('canvas');
+let hovered = null, photoBlocked = false, maskQueued = false, maskReady = false;
+
+function scheduleMask() {
+  if (!textRoot || !W || maskQueued) return;
+  maskQueued = true;
+  requestAnimationFrame(() => { maskQueued = false; drawMask(); });
+}
+
+function imageRect(img) {   // object-fit: contain / object-position: 50% 100% を考慮した、実際に絵がある範囲
+  const r = img.getBoundingClientRect(), nw = img.naturalWidth, nh = img.naturalHeight;
+  const s = Math.min(r.width / nw, r.height / nh), w = nw * s, hh = nh * s;
+  return { x: r.left + (r.width - w) / 2, y: r.top + (r.height - hh), w, h: hh };
+}
+
+function drawMask() {
+  const dpr = cv.width / cssW;
+  tc.width = cv.width; tc.height = cv.height;
+  let x = tc.getContext('2d');
+  x.clearRect(0, 0, tc.width, tc.height);
+
+  // 画像（別のオリジン扱いで読めないとき＝file:// で開いたときなどは、画像だけ普通に表示する）
+  for (const img of textRoot.querySelectorAll('img')) {
+    if (photoBlocked || !img.complete || !img.naturalWidth) continue;
+    const r = imageRect(img);
+    try {
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img, r.x * dpr, r.y * dpr, r.w * dpr, r.h * dpr);
+      x.getImageData(0, 0, 1, 1);
+    } catch (_) {
+      photoBlocked = true;                        // 一度汚れた canvas は元に戻らないので作り直す
+      docEl.classList.add('sand-photo-dom');
+      tc = document.createElement('canvas');
+      tc.width = cv.width; tc.height = cv.height;
+      x = tc.getContext('2d');
+    }
+  }
+
+  // 文字
+  const walker = document.createTreeWalker(textRoot, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const s = node.nodeValue, el = node.parentElement;
+    if (!s.trim() || !el || el.closest('script, noscript, style')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    x.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * dpr}px ${cs.fontFamily}`;
+    const asc = x.measureText('あ').fontBoundingBoxAscent;
+    x.textBaseline = asc ? 'alphabetic' : 'middle';
+    const link = el.closest('a');
+    x.fillStyle = link && link === hovered ? INK_HOVER : (cs.getPropertyValue('--ink').trim() || INK);
+    const underline = link && (link.closest('.home-body') || link.getAttribute('aria-current'));
+    for (let i = 0; i < s.length;) {
+      const n = s.codePointAt(i) > 0xffff ? 2 : 1, ch = s.substr(i, n);
+      if (ch.trim()) {
+        range.setStart(node, i); range.setEnd(node, i + n);
+        const r = range.getBoundingClientRect();
+        if (r.width > 0) {
+          const y = asc ? r.top * dpr + asc : (r.top + r.height / 2) * dpr;
+          x.fillText(ch, r.left * dpr, y);
+          if (underline) x.fillRect(r.left * dpr, (r.bottom + 1) * dpr, r.width * dpr, Math.max(1, dpr * 1.2));
+        }
+      }
+      i += n;
+    }
+  }
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, textTex);
+  resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tc);
+  gl.activeTexture(gl.TEXTURE0);
+  tc.width = tc.height = 1;
+  gl.uniform1f(uTextOn, 1);
+  if (!maskReady) { maskReady = true; docEl.classList.add('sand-text-on'); }
+  needDraw = true; wake();
+}
+
+if (textRoot) {
+  for (const a of textRoot.querySelectorAll('a')) {
+    a.draggable = false;
+    const on = () => { hovered = a; scheduleMask(); }, off = () => { if (hovered === a) { hovered = null; scheduleMask(); } };
+    a.addEventListener('pointerenter', on); a.addEventListener('pointerleave', off);
+    a.addEventListener('focus', on); a.addEventListener('blur', off);
+  }
+  for (const img of textRoot.querySelectorAll('img')) img.addEventListener('load', scheduleMask);
+  window.addEventListener('scroll', scheduleMask, { passive: true });
+}
+
+// ===========================================================================
+// 画面サイズ
+// ===========================================================================
+let cssW = 0, cssH = 0, needDraw = true;
+function applySize(w, hh) {
+  cssW = w; cssH = hh;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.style.width = w + 'px'; cv.style.height = hh + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr);
+  gl.viewport(0, 0, cv.width, cv.height);
+  gl.uniform2f(uGrid, W, H);
+  gl.uniform2f(uRes, cv.width, cv.height);
+  gl.uniform1f(uScale, w / CELL / cv.width);
+  gl.uniform1f(uDpr, cv.width / w);
+  needDraw = true; wake();
+  if (textRoot && maskReady) scheduleMask();
+}
+async function resize(keep) {
+  const w = window.innerWidth;
+  let hh = window.innerHeight;
+  if (w === cssW && hh < cssH) hh = cssH;     // スマホのアドレスバーの伸び縮みでは作り直さない
+  const nW = Math.ceil(w / CELL) + 1, nH = Math.ceil(hh / CELL) + 1;
+  if (nW !== W || nH !== H) await alloc(nW, nH, keep);
+  applySize(w, hh);
+}
+let queue = Promise.resolve();
+const enqueue = fn => { queue = queue.then(fn).catch(e => console.error(e)); return queue; };
+
+// ===========================================================================
+// 入力（なぞると砂が掘れる）
+// ===========================================================================
+const ptrs = new Map();
+function pushPt(p, e) {
+  const pr = e.pointerType === 'pen' ? 0.3 + 1.2 * (e.pressure || 0.5) : 1;
+  p.q.push(e.clientX / CELL - 0.5, e.clientY / CELL - 0.5, pr);
+}
+cv.addEventListener('pointerdown', e => {
+  if (!h) return;
+  e.preventDefault();
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  const p = { lx: null, ly: null, ref: 0, q: [], up: false };
+  ptrs.set(e.pointerId, p); pushPt(p, e); wake();
+});
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+  if (evs && evs.length) for (const ev of evs) pushPt(p, ev); else pushPt(p, e);
+  wake();
+});
+const endPtr = e => { const p = ptrs.get(e.pointerId); if (p) p.up = true; };
+cv.addEventListener('pointerup', endPtr);
+cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+function hNear(x, y) {
+  const ix = Math.min(W - 1, Math.max(0, Math.round(x))), iy = Math.min(H - 1, Math.max(0, Math.round(y)));
+  return h[iy * W + ix];
+}
+function processInput() {
+  const r = BRUSH_SIZE / CELL;
+  const depthBase = r * BRUSH_DEPTH;
+  const sp = Math.max(0.5, r * 0.3);
+  for (const [id, p] of ptrs) {
+    const q = p.q;
+    for (let k = 0; k < q.length; k += 3) {
+      const x = q[k], y = q[k + 1], dep = depthBase * q[k + 2];
+      if (p.lx === null) { p.lx = x; p.ly = y; p.ref = hNear(x, y); stamp(x, y, r, p.ref, dep, 0, 0); continue; }
+      let dx = x - p.lx, dy = y - p.ly, d = Math.hypot(dx, dy);
+      if (d < sp) continue;
+      const ux = dx / d, uy = dy / d;
+      while (d >= sp) {
+        p.lx += ux * sp; p.ly += uy * sp; d -= sp;
+        p.ref += (hNear(p.lx + ux * 3 * r, p.ly + uy * 3 * r) - p.ref) * 0.2;
+        stamp(p.lx, p.ly, r, p.ref, dep, ux, uy);
+      }
+    }
+    q.length = 0;
+    if (p.up) ptrs.delete(id);
+  }
+}
+
+// ===========================================================================
+// ループ（操作中・崩落中・風で埋まっている途中だけ動き、それ以外は停止）
+// ===========================================================================
+let running = false, last = 0, simAcc = 0;
+function wake() { if (!running && h) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  frameNo++;
+  processInput();
+  relax();
+  const healing = WIND > 0 && hx0 <= hx1;
+  if (healing) {
+    updateWind(dt);
+    simAcc += dt;
+    if (simAcc >= 1 / SIM_HZ) { heal(simAcc, WIND); simAcc = 0; }
+  }
+  upload();
+  if (needDraw) {
+    gl.uniform1f(uZt, ZT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    needDraw = false;
+  }
+  if (healing || ptrs.size || ax0 <= ax1 || cx0 <= cx1) requestAnimationFrame(frame);
+  else running = false;
+}
+
+// R キーで地形を作り直す
+window.addEventListener('keydown', e => {
+  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+    enqueue(async () => { useSeed(true); uploadRipples(); await alloc(W, H, false); needDraw = true; wake(); });
+  }
+});
+let rt = 0;
+window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => enqueue(() => resize(true)), 150); });
+
+// ===========================================================================
+// 開始
+// ===========================================================================
+useSeed(false);
+uploadRipples();
+enqueue(async () => {
+  await resize(false);
+  docEl.classList.add('sand-ready');
+  if (textRoot) {
+    // Web フォントの読み込みを待ってから文字を描く（最大 2 秒）
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2000))]);
+    }
+    drawMask();
+    if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', scheduleMask);
+  }
+});
+})();

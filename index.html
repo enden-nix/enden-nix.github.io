@@ -1,35 +1,52 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
-  <meta http-equiv="Content-Type" content="text/html">
-  <meta http-equiv="Content-Style-Type" content="text/css">
-  <meta http-equiv="Content-Script-Type" content="text/javascript">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Cache-Control" content="no-cache">
-  <meta name="description" content="endenのホームページ">
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Kawaii Futurist Manifesto" />
-  <meta name="twitter:image" content="https://enden-nix.github.io/icon.jpg" />
-  <meta name="viewport" content="width=device-width,initial-scale=1, minimum-scale=1">
-  <meta name="keywords" content="enden, enden_nix">
-  <title>Kawaii Futurist Manifesto</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Shippori+Mincho+B1:wght@400;500;600;700;800&family=Zen+Maru+Gothic:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>enden.moe</title>
+<meta name="description" content="ここは enden の個人サイトです。 日々のメモや写真を置いていきます。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body class="page-home">
+<canvas id="sand" aria-hidden="true"></canvas>
 
-<body>
-  <header>
-    <h1 class="title-logo">
-      <a href="/" title="Kawaii Futurist Manifesto">
-        <span class="placed-site-title">Kawaii Futurist Manifesto</span>
-      </a>
-    </h1>
+<!-- この中の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする -->
+<div class="home-stage" id="sand-text">
+  <header class="home-header">
+    <h1 class="logo"><a href="index.html">enden.moe</a></h1>
+    <nav class="site-nav">
+<a href="index.html" class="active" aria-current="page">Home</a>
+<a href="about.html">About</a>
+<a href="blog/index.html">Blog</a>
+<a href="gallery.html">Gallery</a>
+    </nav>
   </header>
-  <main>
-    テストテストテスト
+
+  <main class="home-main">
+    <div class="home-body">
+<p>ここは enden の個人サイトです。<br>
+日々のメモや写真を置いていきます。</p>
+<p>砂の上をなぞると、埋もれた文字を掘り出せます。<br>
+はじめての方は <a class="internal-link" href="about.html">自己紹介</a> からどうぞ。</p>
+    </div>
+    <figure class="home-photo" id="home-photo">
+      <a href="gallery.html"><img src="assets/sample-dawn.svg" alt="夜明け" data-photos="[{&quot;src&quot;: &quot;assets/sample-dawn.svg&quot;, &quot;alt&quot;: &quot;夜明け&quot;, &quot;caption&quot;: &quot;夜明け&quot;}, {&quot;src&quot;: &quot;assets/sample-noon.svg&quot;, &quot;alt&quot;: &quot;昼の空&quot;, &quot;caption&quot;: &quot;昼の空&quot;}, {&quot;src&quot;: &quot;assets/sample-dusk.svg&quot;, &quot;alt&quot;: &quot;夕暮れ&quot;, &quot;caption&quot;: &quot;夕暮れ&quot;}, {&quot;src&quot;: &quot;assets/sample-mountain.svg&quot;, &quot;alt&quot;: &quot;雪の残る山&quot;, &quot;caption&quot;: &quot;雪の残る山&quot;}, {&quot;src&quot;: &quot;assets/sample-sea.svg&quot;, &quot;alt&quot;: &quot;凪の海&quot;, &quot;caption&quot;: &quot;凪の海&quot;}, {&quot;src&quot;: &quot;assets/sample-forest.svg&quot;, &quot;alt&quot;: &quot;針葉樹の森&quot;, &quot;caption&quot;: &quot;針葉樹の森&quot;}]"></a>
+      <figcaption>夜明け</figcaption>
+    </figure>
+    <script>(function () {
+      var f = document.getElementById('home-photo'), img = f.querySelector('img');
+      var list = JSON.parse(img.getAttribute('data-photos'));
+      var p = list[Math.floor(Math.random() * list.length)];
+      img.src = p.src; img.alt = p.alt; f.querySelector('figcaption').textContent = p.caption;
+    })();</script>
   </main>
+
+  <footer class="home-footer">&copy; 2026 enden</footer>
+</div>
+
+<script src="static/sand.js" defer></script>
 </body>
 </html>
