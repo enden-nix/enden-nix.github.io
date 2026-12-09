@@ -4,14 +4,19 @@
    しっぽり明朝・赤（#be0a2d）が基本です。色は :root の変数で変えられます。
    ========================================================================== */
 :root {
-  --ink: #fa143c;                      /* 文字の色 rgb(190,10,45) */
+  --ink: #fa143c;                      /* 文字の色（ロゴ・メニュー・見出し・リンク・Home の文字） */
   --sand: #e0e0e0;                     /* 砂が描かれるまでの背景色 */
-  --text: #26211f;
-  --muted: #403a37;
-  --line: rgba(0, 0, 0, 0.16);
+  /* 背景の砂の見た目（sand.js が読みます） */
+  --sand-light: 0.86;                  /* 砂粒の明るさ */
+  --sand-ambient: 0.52;                /* 陰の明るさ */
+  --sand-sun: 0.86;                    /* 日の当たる面の明るさ */
+  --sand-tint: #ffffff;                /* 砂の色味（白でそのままの灰色） */
+  --text: #26211f;                     /* 本文 */
+  --muted: #403a37;                    /* グレーの文字（日付・要約・フッター） */
+  --line: rgba(0, 0, 0, 0.16);         /* 区切り線 */
   --code-bg: rgba(0, 0, 0, 0.07);
-  --ink-soft: rgba(190, 10, 45, 0.12);
-  --mark: rgba(190, 10, 45, 0.2);
+  --ink-soft: color-mix(in srgb, var(--ink) 12%, transparent);   /* タグの背景（文字色から自動） */
+  --mark: color-mix(in srgb, var(--ink) 20%, transparent);       /* ハイライト（文字色から自動） */
   --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -165,7 +170,7 @@ h1, h2, h3, h4 { font-weight: 600; line-height: 1.5; letter-spacing: .05em; }
 .table-wrap { overflow-x: auto; margin: 0 0 1.4em; }
 .prose table { border-collapse: collapse; width: 100%; font-size: .93rem; }
 .prose th, .prose td { border-bottom: 1px solid var(--line); padding: .5em .8em; text-align: left; }
-.prose th { border-bottom-color: rgba(190, 10, 45, .5); font-weight: 600; }
+.prose th { border-bottom-color: color-mix(in srgb, var(--ink) 50%, transparent); font-weight: 600; }
 .unresolved { color: var(--muted); border-bottom: 1px dashed var(--muted); }
 .missing { color: #b3261e; font-size: .9em; }
 .file-link::before { content: "📎 "; }

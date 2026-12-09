@@ -623,7 +623,9 @@ uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（
 uniform lowp sampler2D uRip;     // R8    : 風紋タイル
 uniform vec2 uGrid, uRes, uRipDir;
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
-uniform float uView, uRipScale, uRipAmp, uHs, uBw;   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
+uniform float uView, uRipScale, uRipAmp, uHs, uBw;
+uniform float uAlb, uAmb, uSun;   // 砂の明るさ / 陰の明るさ / 日なたの強さ（style.css の --sand-light など）
+uniform vec3 uTint;               // 砂の色味（style.css の --sand-tint）   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
 uniform vec3 uL;
 out vec4 o;
 
@@ -674,10 +676,10 @@ void main(){
   vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
   float diff = max(dot(n, uL), 0.0);
   float shadow = 1.0 - 0.85 * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
-  float alb = 0.86 + 0.06 * (clump - 0.5) + 0.12 * pow(r.x, 4.0);   // 砂の明るさ（大きいほど明るい）
+  float alb = uAlb + 0.06 * (clump - 0.5) + 0.12 * pow(r.x, 4.0);
   if (r.y > 0.975) alb += 0.08;
-  alb = mix(0.78, alb, cover);
-  vec3 col = vec3(alb) * (0.52 + 0.86 * diff * shadow);           // 環境光 + 日の光
+  alb = mix(uAlb - 0.08, alb, cover);
+  vec3 col = uTint * alb * (uAmb + uSun * diff * shadow);           // 環境光 + 日の光
   col *= 1.0 - clamp(lap * 0.12, -0.08, 0.3);
   float spec = pow(max(reflect(-uL, n).z, 0.0), 30.0);
   col += spec * step(0.94, r.x) * shadow * 0.15 * cover;
@@ -713,6 +715,26 @@ gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE * RIPPLE_SCALE);
 gl.uniform1f(U('uRipAmp'), 0.4 * RIPPLE_SCALE / TKR);
 gl.uniform1f(U('uHs'), 1 / TK);
 gl.uniform1f(U('uBw'), 1 / TKR);
+
+// 砂の見た目（明るさ・色味）は style.css の変数から読む。window.sandRefresh() で読み直す（色調整ツール用）
+const colorProbe = document.createElement('canvas').getContext('2d');
+function cssNum(cs, name, def) { const v = parseFloat(cs.getPropertyValue(name)); return isFinite(v) ? v : def; }
+function cssRgb(cs, name, def) {
+  const raw = cs.getPropertyValue(name).trim(); if (!raw) return def;
+  colorProbe.fillStyle = '#000'; colorProbe.fillStyle = raw;
+  const m = /^#([0-9a-f]{6})$/i.exec(colorProbe.fillStyle);
+  return m ? [0, 2, 4].map(i => parseInt(m[1].substr(i, 2), 16) / 255) : def;
+}
+function readLook() {
+  const cs = getComputedStyle(docEl);
+  gl.uniform1f(U('uAlb'), cssNum(cs, '--sand-light', 0.86));
+  gl.uniform1f(U('uAmb'), cssNum(cs, '--sand-ambient', 0.52));
+  gl.uniform1f(U('uSun'), cssNum(cs, '--sand-sun', 0.86));
+  const t = cssRgb(cs, '--sand-tint', [1, 1, 1]);
+  gl.uniform3f(U('uTint'), t[0], t[1], t[2]);
+}
+readLook();
+window.sandRefresh = () => { readLook(); needDraw = true; wake(); if (maskReady) scheduleMask(); };
 gl.uniform1f(uTextOn, 0);
 gl.bindVertexArray(gl.createVertexArray());
 
@@ -890,7 +912,7 @@ function pushPt(p, e) {
 // ページのどこでなぞっても、その下の砂を掘る（文字の上でも、スクロール中でも）
 //   マウス・ペン : pointer イベント。リンクやボタンなど、押して使う物の上から始めたときは掘らない
 //   タッチ       : 砂の上（canvas）なら pointer イベント。文字などの上ならスクロールを止めずに touch イベントで掘る
-const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img';
+const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img, [data-no-dig]';
 function startStroke(id, e) {
   if (!h) return;
   const sel = window.getSelection && window.getSelection();   // 文字の選択が残っていたら消す
