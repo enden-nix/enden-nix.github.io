@@ -306,3 +306,9 @@ a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
   background: var(--ink); mix-blend-mode: multiply; opacity: 0; transition: opacity .2s ease;
 }
 .gallery-item:hover::after, .gallery-item:focus-visible::after { opacity: .45; }
+
+/* ブログのタグの文字もアクセント色 */
+.tags li, .tag { color: var(--ink); --mask-color: var(--ink); }
+
+/* ギャラリー：トグルの下線とサムネイルの間をあける */
+.gallery-tabs { margin-bottom: 20px; }
