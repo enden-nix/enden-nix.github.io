@@ -12,9 +12,9 @@
   --large-line: 2.5;          /* 行間（文字の大きさの何倍か） */
   --large-spacing: 0.04em;     /* 字間 */
   /* medium: 本文・メニュー・リンク・タグ・記事番号など（large と small 以外のすべて） */
-  --medium-color: #ff4512;
+  --medium-color: #222222;
   --medium-size: 12pt;
-  --medium-weight: 700;
+  --medium-weight: 600;
   --medium-line: 2.5;
   --medium-spacing: 0.04em;
   /* small : 灰色の小さい文字（日付・要約・フッター・キャプション・引用など） */
@@ -295,3 +295,14 @@ body, h1, h2, h3, h4, h5, h6, strong, b, th, button, input, code, pre, small {
 .lightbox-caption { color: #f1ece8; }                            /* 暗い背景の上なので明るい色 */
 .lightbox-loading { font-size: var(--small-size); }
 .callout-title { color: var(--c); }
+
+/* リンクの文字はアクセント色（--ink）。ロゴは large の色のまま */
+a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
+
+/* ギャラリー：ホバー中のサムネイルをオレンジっぽく */
+.gallery-item { position: relative; }
+.gallery-item::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: var(--ink); mix-blend-mode: multiply; opacity: 0; transition: opacity .2s ease;
+}
+.gallery-item:hover::after, .gallery-item:focus-visible::after { opacity: .45; }
