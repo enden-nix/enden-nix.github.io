@@ -834,7 +834,7 @@ function drawMask() {
     const asc = x.measureText('あ').fontBoundingBoxAscent;
     x.textBaseline = asc ? 'alphabetic' : 'middle';
     const link = el.closest('a');
-    x.fillStyle = cs.getPropertyValue('--ink').trim() || INK;
+    x.fillStyle = cs.getPropertyValue('--mask-color').trim() || cs.getPropertyValue('--ink').trim() || INK;   // 文字の種類（large / medium / small）の色
     const underline = link && link === hovered;   // マウスを乗せたリンクだけ下線
     for (let i = 0; i < s.length;) {
       const n = s.codePointAt(i) > 0xffff ? 2 : 1, ch = s.substr(i, n);
