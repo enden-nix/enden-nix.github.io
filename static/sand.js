@@ -1224,7 +1224,8 @@ function recompute(x0, y0, x1, y1) {
     const s0 = surf0[i];
     // 押しのけた砂の盛り上がり：ブラシが太いほど広く高い（傾きは安息角より緩く）。穴のふちのすぐ外で高く、外へなだらかに
     let rim = 0;
-    if (D[j] > 0 && A[j] > 0) {
+    const filled = fillT[i] > NEVER && fillT[i] >= dugT[i];   // 盛り土した所には、押しのけた砂の盛り上がりを作らない（平らにならす）
+    if (D[j] > 0 && A[j] > 0 && !filled) {
       const rw = Math.min(RIM_MAX_W, 2 + 0.8 * R[j]);
       if (D[j] < rw) {
         const rh = Math.min(0.48 * A[j], 0.45 * S * rw);
@@ -1335,6 +1336,7 @@ api.setTime = serverNow => { timeOffset = serverNow - Date.now(); checkTick(); }
 api.nowMin = nowMin;
 api.flush = () => sharedFlush();
 api.heightAt = (x, y) => h ? h[Math.round(y) * W + Math.round(x)] : 0;   // 確認用（セル座標）
+api.baseAt = (x, y) => surf0 ? surf0[Math.round(y) * W + Math.round(x)] : 0;   // 確認用：もともとの高さ
 api.cell = () => CELL;
 
 // ---- 見えている位置（スクロール） ------------------------------------------------
