@@ -321,6 +321,15 @@ a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
 /* ギャラリー：トグルの下線とサムネイルの間をあける */
 .gallery-tabs { margin-bottom: 20px; }
 
+/* Home: 砂の底に埋まった「砂場へ」の入口（文字は sand.js が砂の底面に描く。ここでは押せる範囲だけ決める） */
+html a.sunaba-entrance {
+  position: fixed; left: 0; top: 0; z-index: 1; visibility: hidden; pointer-events: none;
+  color: transparent; text-decoration: none; white-space: nowrap;
+  font-size: var(--medium-size); font-weight: var(--medium-weight); letter-spacing: var(--medium-spacing); line-height: var(--medium-line);
+}
+html.sand-text-on a.sunaba-entrance.placed { visibility: visible; }
+html a.sunaba-entrance.open { pointer-events: auto; cursor: pointer; }   /* 文字が少しでも見えたら押せる */
+
 /* ==========================================================================
    砂場（みんなで描ける砂絵のページ）
    砂場は画面全体。上の名前・下の太さ・右下の全体図は、スクロールしても動かない
@@ -328,11 +337,16 @@ a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
 .page-sunaba { overflow: hidden; overscroll-behavior: none; }
 .sunaba-bar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none;
-  display: flex; align-items: baseline; justify-content: space-between; gap: 20px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
   padding: 14px 20px;
 }
 .sunaba-bar > * { pointer-events: auto; }
 .sunaba-bar .site-title { text-decoration: none; }
+.sunaba-bar .sunaba-welcome {                /* ロゴの下のあいさつ（medium の文字・アクセント色。押せないので下の砂は掘れる） */
+  margin: 0; pointer-events: none;
+  color: var(--ink); --mask-color: var(--ink);
+  font-size: var(--medium-size); font-weight: var(--medium-weight); line-height: var(--medium-line); letter-spacing: var(--medium-spacing);
+}
 .sunaba-tools {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
   display: flex; align-items: center; justify-content: center; gap: 20px;

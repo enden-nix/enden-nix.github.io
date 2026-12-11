@@ -629,6 +629,8 @@ precision highp float; precision highp int;
 uniform highp sampler2D uH;      // RGB32F: 高さ, 影の深さ, 風紋の強さ
 uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（Home のみ）
 uniform lowp sampler2D uRip;     // R8    : 風紋タイル
+uniform lowp sampler2D uFloor;   // RGBA8 : 砂の底面に描く文字（Home の「砂場へ」）
+uniform float uZf, uFloorOn;     // 底面の文字の高さ / 描くかどうか
 uniform vec2 uGrid, uRes, uRipDir;
 uniform vec2 uOff, uOffPx;         // 共有の砂場：見えている位置（セル / CSS px）。ふだんは 0
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
@@ -693,6 +695,14 @@ void main(){
   float spec = pow(max(reflect(-uL, n).z, 0.0), 30.0);
   col += spec * step(0.94, r.x) * shadow * 0.15 * cover;
 
+  // 砂の底面の文字（高さ uZf。ほとんど底まで掘らないと見えない）
+  if (uFloorOn > 0.5) {
+    vec4 fm = texture(uFloor, px / uRes);
+    if (fm.a > 0.0) {
+      float buryF = step(r2.y, smoothstep(uZf - 0.5 * uBw, uZf + 0.45 * uBw, hgt));
+      col = mix(col, fm.rgb, fm.a * (1.0 - buryF));
+    }
+  }
   // 文字と画像（高さ uZt の平面にある。砂がそれより高い所では埋もれる）
   if (uTextOn > 0.5) {
     vec4 tm = texture(uText, px / uRes);
@@ -716,7 +726,7 @@ gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
 const uOff = U('uOff'), uOffPx = U('uOffPx');
 const uGrid = U('uGrid'), uRes = U('uRes'), uScale = U('uScale'), uDpr = U('uDpr'), uZt = U('uZt'), uTextOn = U('uTextOn');
-gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2);
+gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2); gl.uniform1i(U('uFloor'), 3);
 gl.uniform3f(U('uL'), L[0], L[1], L[2]);
 gl.uniform2f(U('uRipDir'), WUX, WUY);
 function scaleUniforms() {
@@ -763,6 +773,7 @@ function makeTex(unit, filter, wrap) {
 }
 const ripTex = makeTex(2, gl.LINEAR, gl.REPEAT);
 const textTex = makeTex(1, gl.LINEAR, gl.CLAMP_TO_EDGE);
+const floorTex = makeTex(3, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const tex = makeTex(0, gl.NEAREST, gl.CLAMP_TO_EDGE);
 
 function uploadRipples(tile) {
@@ -884,6 +895,113 @@ if (textRoot) {
   }
   for (const img of textRoot.querySelectorAll('img')) img.addEventListener('load', scheduleMask);
   window.addEventListener('scroll', scheduleMask, { passive: true });
+}
+
+// ===========================================================================
+// Home: 砂の底に埋まった「砂場へ」の入口
+//   画像や文字に重ならない場所にランダムに置き、砂の底面（ZF）に描く。
+//   文字が少しでも見えるまで掘られたときだけ、リンクを押せるようにする（また埋まったら押せなくなる）。
+//   ウィンドウの大きさが変わったら、変え終わってから少し待って別の場所に置き直す。
+// ===========================================================================
+const entrance = textRoot && document.getElementById('sunaba-entrance');
+let entCells = null, entOpen = false, entRect = null;
+const ZF = () => 0.8 / TKR;                     // 底面の文字の高さ（砂の底のすぐ上）
+function rectsToAvoid() {
+  const out = [];
+  for (const el of document.querySelectorAll('.site-header, .site-footer, #sand-text .home-body > *')) {
+    const r = el.getBoundingClientRect(); if (r.width && r.height) out.push(r);
+  }
+  const img = textRoot.querySelector('img');
+  if (img && img.complete && img.naturalWidth) { const r = imageRect(img); out.push({ left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }); }
+  else { const f = textRoot.querySelector('figure'); if (f) out.push(f.getBoundingClientRect()); }
+  return out;
+}
+function minTerrain(x0, y0, x1, y1) {          // その範囲の、もともとの砂の高さのいちばん低い所
+  let lo = Infinity;
+  const cx0 = Math.max(0, Math.floor(x0 / CELL)), cx1 = Math.min(W - 1, Math.ceil(x1 / CELL));
+  const cy0 = Math.max(0, Math.floor(y0 / CELL)), cy1 = Math.min(H - 1, Math.ceil(y1 / CELL));
+  for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) { const v = t0[y * W + x]; if (v < lo) lo = v; }
+  return lo;
+}
+function placeEntrance() {
+  if (!entrance || !W) return;
+  entrance.style.left = '0px'; entrance.style.top = '0px';
+  const b = entrance.getBoundingClientRect(), ew = b.width, eh = b.height + 6;
+  const vw = cssW, vh = cssH, pad = 16, edge = 12, avoid = rectsToAvoid();
+  const overlap = (x, y) => {
+    let a = 0;
+    for (const r of avoid) {
+      const w = Math.min(x + ew + pad, r.right) - Math.max(x - pad, r.left), hh = Math.min(y + eh + pad, r.bottom) - Math.max(y - pad, r.top);
+      if (w > 0 && hh > 0) a += w * hh;
+    }
+    return a;
+  };
+  let best = null, bestScore = Infinity;
+  for (let k = 0; k < 400; k++) {
+    const x = edge + Math.random() * Math.max(0, vw - ew - 2 * edge), y = edge + Math.random() * Math.max(0, vh - eh - 2 * edge);
+    let score = overlap(x, y) * 10;
+    const lo = minTerrain(x, y, x + ew, y + eh);
+    if (lo < ZT) score += 1e5 + (ZT - lo) * 100;   // 砂が薄い所（少し掘っただけで見えてしまう所）は避ける
+    if (score < bestScore) { bestScore = score; best = [x, y]; if (score === 0) break; }
+  }
+  entrance.style.left = Math.round(best[0]) + 'px'; entrance.style.top = Math.round(best[1]) + 'px';
+  entrance.classList.add('placed');
+  drawEntrance();
+}
+function drawEntrance() {
+  const dpr = cv.width / cssW, fc = document.createElement('canvas');
+  fc.width = cv.width; fc.height = cv.height;
+  const x = fc.getContext('2d'), cs = getComputedStyle(entrance);
+  x.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * dpr}px ${cs.fontFamily}`;
+  const asc = x.measureText('あ').fontBoundingBoxAscent;
+  x.textBaseline = asc ? 'alphabetic' : 'middle';
+  x.fillStyle = cs.getPropertyValue('--ink').trim() || INK;
+  const node = entrance.firstChild, s = node.nodeValue, range = document.createRange();
+  let L = Infinity, R = -Infinity, B = -Infinity, T = Infinity;
+  for (let i = 0; i < s.length; i++) {
+    if (!s[i].trim()) continue;
+    range.setStart(node, i); range.setEnd(node, i + 1);
+    const r = range.getBoundingClientRect();
+    x.fillText(s[i], r.left * dpr, asc ? r.top * dpr + asc : (r.top + r.height / 2) * dpr);
+    L = Math.min(L, r.left); R = Math.max(R, r.right); T = Math.min(T, r.top); B = Math.max(B, r.bottom);
+  }
+  x.fillRect(L * dpr, (B + 1) * dpr, (R - L) * dpr, Math.max(1, dpr * 1.2));   // 下線
+  entRect = { L, T, R, B: B + 3 };
+  // 文字が描かれているセル（見えているかどうかを調べる場所）
+  const px0 = Math.max(0, Math.floor(L * dpr)), py0 = Math.max(0, Math.floor(T * dpr));
+  const pw = Math.max(1, Math.min(fc.width - px0, Math.ceil((R - L + 2) * dpr))), ph = Math.max(1, Math.min(fc.height - py0, Math.ceil((B - T + 4) * dpr)));
+  const data = x.getImageData(px0, py0, pw, ph).data, cells = new Set();
+  for (let yy = 0; yy < ph; yy += 1) for (let xx = 0; xx < pw; xx += 1) {
+    if (data[(yy * pw + xx) * 4 + 3] < 100) continue;
+    const cx = Math.round((px0 + xx) / dpr / CELL - 0.5), cy = Math.round((py0 + yy) / dpr / CELL - 0.5);
+    if (cx >= 0 && cy >= 0 && cx < W && cy < H) cells.add(cy * W + cx);
+  }
+  entCells = Int32Array.from(cells);
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, floorTex);
+  resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fc);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(U('uZf'), ZF()); gl.uniform1f(U('uFloorOn'), 1);
+  setEntrance(false);
+  needDraw = true; wake();
+}
+function setEntrance(open) {
+  if (open === entOpen) return;
+  entOpen = open;
+  entrance.classList.toggle('open', open);
+  entrance.tabIndex = open ? 0 : -1;
+  if (open) entrance.removeAttribute('aria-hidden'); else entrance.setAttribute('aria-hidden', 'true');
+}
+function checkEntrance() {                      // 文字が少しでも見えていたら押せるようにする
+  if (!entCells) return;
+  const lim = ZF() + 0.35 / TKR;
+  for (let k = 0; k < entCells.length; k++) if (h[entCells[k]] < lim) { setEntrance(true); return; }
+  setEntrance(false);
+}
+if (entrance) {
+  let et = 0;
+  window.addEventListener('resize', () => { clearTimeout(et); setEntrance(false); et = setTimeout(() => enqueue(placeEntrance), 600); });
 }
 
 // ===========================================================================
@@ -1315,6 +1433,7 @@ function frame(now) {
     simAcc += dt;
     if (simAcc >= 1 / SIM_HZ) { heal(simAcc, WIND); simAcc = 0; }
   }
+  if (entCells && cx0 <= cx1) checkEntrance();
   upload();
   if (needDraw) {
     gl.uniform1f(uZt, ZT);
@@ -1349,6 +1468,12 @@ enqueue(async () => {
     }
     drawMask();
     if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', scheduleMask);
+    if (entrance) {                              // 入口：画像の大きさが決まってから置く（最大 1.5 秒待つ）
+      const img = textRoot.querySelector('img');
+      if (img && !(img.complete && img.naturalWidth)) await Promise.race([new Promise(r => img.addEventListener('load', r, { once: true })), new Promise(r => setTimeout(r, 1500))]);
+      placeEntrance();
+      if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => enqueue(drawEntrance));
+    }
   }
 });
 })();
