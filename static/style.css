@@ -33,6 +33,14 @@
   --sand-ambient: 0.75;                /* 陰の明るさ */
   --sand-sun: 0.6;                    /* 日の当たる面の明るさ */
   --sand-tint: #ffffff;                /* 砂の色味（白でそのままの灰色） */
+  /* 砂場（裏の砂漠）の色。表のサイトとは別（http://localhost:8000/__design/sunaba.html で調整） */
+  --sunaba-bg: #222222;               /* 読み込み中の画面の背景色（砂の平均の色に合わせてある） */
+  --sunaba-loading: #e6e6e6;          /* 「読み込み中…」の文字の色 */
+  --sunaba-ui: #e6e6e6;               /* 太さのスライダーなどの文字の色 */
+  --sunaba-light: 0.54;               /* 砂粒の明るさ */
+  --sunaba-ambient: 0.21;              /* 陰の明るさ */
+  --sunaba-sun: 0.48;                  /* 日の当たる面の明るさ */
+  --sunaba-tint: #ffffff;             /* 砂の色味（白でそのままの灰色） */
   --text: var(--medium-color);
   --muted: var(--small-color);
   --code-bg: rgba(0, 0, 0, 0.07);
@@ -312,3 +320,66 @@ a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
 
 /* ギャラリー：トグルの下線とサムネイルの間をあける */
 .gallery-tabs { margin-bottom: 20px; }
+
+/* ==========================================================================
+   砂場（みんなで描ける砂絵のページ）
+   砂場は画面全体。上の名前・下の太さ・右下の全体図は、スクロールしても動かない
+   ========================================================================== */
+.page-sunaba { overflow: hidden; overscroll-behavior: none; }
+.sunaba-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 20px;
+  padding: 14px 20px;
+}
+.sunaba-bar > * { pointer-events: auto; }
+.sunaba-bar .site-title { text-decoration: none; }
+.sunaba-tools {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; gap: 20px;
+  padding: 10px 20px calc(14px + env(safe-area-inset-bottom));
+}
+.sunaba-brush { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.sunaba-brush input { width: min(320px, 46vw); accent-color: var(--ink); }
+.sunaba-brush-dot { display: inline-block; border-radius: 50%; background: currentColor; opacity: .5; }
+#sunaba-flatten { font: inherit; color: var(--ink); background: none; border: 1px solid currentColor; border-radius: 4px; padding: 2px 12px; cursor: pointer; }
+.sunaba-status {
+  position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 2;
+  margin: 0; text-align: center; pointer-events: none;
+}
+.sunaba-map {
+  position: fixed; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 2;
+  width: 112px; height: 63px; border: 1px solid rgba(0, 0, 0, .25); cursor: pointer;
+}
+.sunaba-map-view { position: absolute; border: 1px solid var(--ink); background: color-mix(in srgb, var(--ink) 15%, transparent); pointer-events: none; }
+@media (max-width: 640px) {
+  .sunaba-map { width: 80px; height: 45px; right: 10px; }
+  .sunaba-tools { justify-content: flex-start; padding-right: 100px; }
+  .sunaba-brush input { width: 40vw; }
+}
+.sunaba-cursor {
+  position: fixed; left: 0; top: 0; pointer-events: none; z-index: 1; border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, .35); margin: 0; translate: -50% -50%;
+}
+.sunaba-brush, .sunaba-status {
+  color: var(--small-color); font-size: var(--small-size); font-weight: var(--small-weight);
+  line-height: var(--small-line); letter-spacing: var(--small-spacing);
+}
+
+/* 砂場の砂は表のサイトと性質が違うので、色も別に決める（値は :root の --sunaba-…。調整ツールで変えられる） */
+html.sunaba-page {
+  --sand: var(--sunaba-bg);
+  --sand-light: var(--sunaba-light);
+  --sand-ambient: var(--sunaba-ambient);
+  --sand-sun: var(--sunaba-sun);
+  --sand-tint: var(--sunaba-tint);
+}
+html.sunaba-page .sunaba-brush, html.sunaba-page .sunaba-status { color: var(--sunaba-ui); }
+.sunaba-map { border-color: color-mix(in srgb, var(--sunaba-ui) 50%, transparent); }
+/* 読み込み中の画面（砂場ができたら消える） */
+.sunaba-loading {
+  position: fixed; inset: 0; z-index: 10; background: var(--sunaba-bg);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .6s ease;
+}
+.sunaba-loading p { margin: 0; color: var(--sunaba-loading); --mask-color: var(--sunaba-loading); }
+html.sunaba-ready .sunaba-loading { opacity: 0; pointer-events: none; }

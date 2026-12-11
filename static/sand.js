@@ -310,10 +310,18 @@ const textRoot = document.getElementById('sand-text');   // Home のみ
 // 画面の大きさに合わせて凹凸の大きさを変える（砂粒の細かさは変えない）
 //   FHD（1920×1080）より大きい画面では、FHD と同じ数の砂丘が画面に並ぶよう砂丘を大きくする
 const REF_CELL = Math.sqrt(REF_AREA / MAX_CELLS);                       // 基準の画面での 1 セルの大きさ（約 2.6px）
-const VIEW_SCALE = Math.min(4, Math.max(1, Math.sqrt(screen.width * screen.height / REF_AREA)));   // FHD より小さい画面では縮めない
-const CELL = Math.max(2, REF_CELL * VIEW_SCALE);                        // 1 セル = CSS px（計算量のため 2px 以上）
-const TKR = CELL / (REF_CELL * VIEW_SCALE);                             // 風紋・ブラシ用: 1 セルが基準の何セルぶんか
-const TK = TKR / DUNE_SCALE;                                            // 砂丘用（砂丘は DUNE_SCALE 倍に引き伸ばす）
+let VIEW_SCALE = Math.min(4, Math.max(1, Math.sqrt(screen.width * screen.height / REF_AREA)));   // FHD より小さい画面では縮めない
+let CELL = Math.max(2, REF_CELL * VIEW_SCALE);                          // 1 セル = CSS px（計算量のため 2px 以上）
+let TKR = CELL / (REF_CELL * VIEW_SCALE);                               // 風紋・ブラシ用: 1 セルが基準の何セルぶんか
+let TK = TKR / DUNE_SCALE;                                              // 砂丘用（砂丘は DUNE_SCALE 倍に引き伸ばす）
+
+// 共有の砂場（<canvas id="sand" data-shared>）: 全員が同じ大きさの砂場を見る。画面に合わせて拡大縮小するだけ
+const SHARED = cv.hasAttribute('data-shared');
+const WORLD_W = 5120, WORLD_H = 2880;   // 共有の砂場の広さ（CSS px。5K の iMac の画面と同じ）。画面にはその一部が見え、縦横にスクロールできる
+const S_CELL = 4;                  // 共有の砂場の 1 セル = 4px（広いので起伏は少し粗く計算する。砂粒の細かさは変わらない）
+const SW = WORLD_W / S_CELL, SH = WORLD_H / S_CELL;   // セル数（1280 × 720）。サーバーと同じにする
+const DEPTH_MAX = 22;              // 砂の層の厚さ（地形のいちばん低い所での厚さ）。これより深くは掘れない
+if (SHARED) { VIEW_SCALE = 1; CELL = S_CELL; TKR = CELL / REF_CELL; TK = TKR / DUNE_SCALE; }
 
 const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
 if (!gl) return;
@@ -622,6 +630,7 @@ uniform highp sampler2D uH;      // RGB32F: 高さ, 影の深さ, 風紋の強�
 uniform lowp sampler2D uText;    // RGBA8 : 砂の中に描く文字と画像（Home のみ）
 uniform lowp sampler2D uRip;     // R8    : 風紋タイル
 uniform vec2 uGrid, uRes, uRipDir;
+uniform vec2 uOff, uOffPx;         // 共有の砂場：見えている位置（セル / CSS px）。ふだんは 0
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
 uniform float uView, uRipScale, uRipAmp, uHs, uBw;
 uniform float uAlb, uAmb, uSun;   // 砂の明るさ / 陰の明るさ / 日なたの強さ（style.css の --sand-light など）
@@ -650,8 +659,8 @@ float vnoise(vec2 p){
 float ripT(vec2 q){ return texture(uRip, q * (1.0 / ${RIP_N}.0)).r * 2.0 - 1.0; }
 void main(){
   vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 cp = px / uDpr;
-  vec2 g = px * uScale - 0.5;
+  vec2 cp = px / uDpr + uOffPx;                          // 砂粒は砂場に貼りついて一緒にスクロールする
+  vec2 g = px * uScale - 0.5 + uOff;
   vec3 c = S(g);
   float hl = S(g - vec2(1.4, 0)).x, hr = S(g + vec2(1.4, 0)).x;
   float hu = S(g - vec2(0, 1.4)).x, hd = S(g + vec2(0, 1.4)).x;
@@ -705,13 +714,17 @@ gl.linkProgram(prog);
 if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
 gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
+const uOff = U('uOff'), uOffPx = U('uOffPx');
 const uGrid = U('uGrid'), uRes = U('uRes'), uScale = U('uScale'), uDpr = U('uDpr'), uZt = U('uZt'), uTextOn = U('uTextOn');
 gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2);
 gl.uniform3f(U('uL'), L[0], L[1], L[2]);
 gl.uniform2f(U('uRipDir'), WUX, WUY);
-gl.uniform1f(U('uCell'), CELL);
-gl.uniform1f(U('uView'), VIEW_SCALE);
-gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE * RIPPLE_SCALE);
+function scaleUniforms() {
+  gl.uniform1f(U('uCell'), CELL);
+  gl.uniform1f(U('uView'), VIEW_SCALE);
+  gl.uniform1f(U('uRipScale'), 3.0 * VIEW_SCALE * RIPPLE_SCALE);
+}
+scaleUniforms();
 gl.uniform1f(U('uRipAmp'), 0.4 * RIPPLE_SCALE / TKR);
 gl.uniform1f(U('uHs'), 1 / TK);
 gl.uniform1f(U('uBw'), 1 / TKR);
@@ -891,6 +904,13 @@ function applySize(w, hh) {
   if (textRoot && maskReady) scheduleMask();
 }
 async function resize(keep) {
+  if (SHARED) {                           // 画面全体に、広い砂場の一部を映す
+    if (!sharedSeeded) return;
+    if (W !== SW || H !== SH) { await alloc(SW, SH, false); sharedInit(); }
+    applySize(window.innerWidth, window.innerHeight);
+    setView(viewX, viewY);
+    return;
+  }
   const w = window.innerWidth;
   let hh = window.innerHeight;
   if (w === cssW && hh < cssH) hh = cssH;     // スマホのアドレスバーの伸び縮みでは作り直さない
@@ -907,6 +927,7 @@ const enqueue = fn => { queue = queue.then(fn).catch(e => console.error(e)); ret
 const ptrs = new Map();
 function pushPt(p, e) {
   const pr = e.pointerType === 'pen' ? 0.3 + 1.2 * (e.pressure || 0.5) : 1;
+  if (SHARED) { p.q.push((e.clientX + viewX) / CELL - 0.5, (e.clientY + viewY) / CELL - 0.5, pr); return; }
   p.q.push(e.clientX / CELL - 0.5, e.clientY / CELL - 0.5, pr);
 }
 // ページのどこでなぞっても、その下の砂を掘る（文字の上でも、スクロール中でも）
@@ -917,18 +938,21 @@ function startStroke(id, e) {
   if (!h) return;
   const sel = window.getSelection && window.getSelection();   // 文字の選択が残っていたら消す
   if (sel && sel.rangeCount) sel.removeAllRanges();
+  const old = ptrs.get(id);
+  if (old) { ptrs.delete(id); ptrs.set(Symbol(), old); }   // 前の線がまだ処理されていなければ、別の名前で残す
   const p = { lx: null, ly: null, ref: 0, q: [], up: false };
   ptrs.set(id, p); pushPt(p, e); wake();
 }
 function moveStroke(id, e, list) {
-  const p = ptrs.get(id); if (!p) return;
+  const p = ptrs.get(id); if (!p || p.up) return;
   if (list && list.length) for (const ev of list) pushPt(p, ev); else pushPt(p, e);
   wake();
 }
 const endStroke = id => { const p = ptrs.get(id); if (p) p.up = true; };
 document.addEventListener('pointerdown', e => {
-  if (e.button > 0) return;
   const onSand = e.target === cv;
+  if (SHARED) { sharedDown(e, onSand); return; }
+  if (e.button > 0) return;
   if (!onSand && (e.pointerType === 'touch' || (e.target.closest && e.target.closest(NO_DIG)))) return;
   if (onSand) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
   startStroke(e.pointerId, e);
@@ -937,12 +961,13 @@ window.addEventListener('pointermove', e => moveStroke(e.pointerId, e, e.getCoal
 window.addEventListener('pointerup', e => endStroke(e.pointerId));
 window.addEventListener('pointercancel', e => endStroke(e.pointerId));
 document.addEventListener('touchstart', e => {
+  if (SHARED) return;
   for (const t of e.changedTouches) {
     if (t.target === cv || (t.target.closest && t.target.closest(NO_DIG))) continue;
     startStroke('t' + t.identifier, t);
   }
 }, { passive: true });
-document.addEventListener('touchmove', e => { for (const t of e.changedTouches) moveStroke('t' + t.identifier, t); }, { passive: true });
+document.addEventListener('touchmove', e => { if (SHARED) return; for (const t of e.changedTouches) moveStroke('t' + t.identifier, t); }, { passive: true });
 const touchEnd = e => { for (const t of e.changedTouches) endStroke('t' + t.identifier); };
 document.addEventListener('touchend', touchEnd, { passive: true });
 document.addEventListener('touchcancel', touchEnd, { passive: true });
@@ -953,6 +978,7 @@ function hNear(x, y) {
   return h[iy * W + ix];
 }
 function processInput() {
+  if (SHARED) { sharedInput(); return; }
   const r = BRUSH_SIZE / CELL;
   const depthBase = r * BRUSH_DEPTH / TKR;
   const sp = Math.max(0.5, r * 0.3);
@@ -976,6 +1002,303 @@ function processInput() {
 }
 
 // ===========================================================================
+// 共有の砂場
+//   砂の層の下には「底」（FLOOR）がある。ブラシで触れたところは、いったん底まで掘ったことにして、
+//   まわりの砂が安息角まで崩れ落ちて穴を埋めた形を求める（狭い溝はそのぶん浅く、広い穴は底まで届く）。
+//   掘った場所ごとに「最後に掘った時刻」を覚えておき、時間がたつと穴の底がゆっくり上がり、
+//   同時に上からも少しずつ崩れて浅くなる（砂が戻る）。REFILL_HOURS で元の高さに戻りきる。
+//   形は「どこを・いつ掘ったか」だけで決まるので、線が届く順番が違っても全員の画面で同じになる。
+//   座標はセル単位を 8 倍した整数、時刻は分単位の整数で扱う（ネットワークで送る値とまったく同じ値で計算するため）。
+// ===========================================================================
+const FLOOR = 1;                     // 砂の底の高さ（砂の層の厚さは DEPTH_MAX + 地形の高さ）
+const REFILL_HOURS = 24 * 30;        // 砂が戻る速さ：掘った跡がすっかり元に戻るまでの時間（30 日。細い溝も大きな穴も、だんだん浅くなる）
+const REFILL_TICK = 2;               // 何分ごとにまとめて戻すか
+const EPOCH = Date.UTC(2026, 0, 1);  // 時刻の基準（サーバーと同じにする）
+const NEVER = -1e9;
+const RIM_MAX_W = 24;                // 押しのけた砂の盛り上がりの、いちばん広いときの幅（セル）。ブラシが太いほど広く高く盛り上がる
+const SQ2 = Math.SQRT2, SQ5 = Math.sqrt(5);
+let dugT = null, surf0 = null, sharedReady = false, sharedSeeded = false, localSeq = 0;
+let timeOffset = 0, tickMin = 0, RINF = 0;
+let dx0 = Infinity, dy0 = Infinity, dx1 = -Infinity, dy1 = -Infinity;     // 計算し直す範囲
+let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;     // 一度でも掘られた範囲
+let dugR = null, scR = new Float32Array(0);
+let scV = new Float32Array(0), scD = new Float32Array(0), scA = new Float32Array(0), scE = new Float32Array(0), scQ = new Float32Array(0), scH = new Float32Array(0), scT = new Float32Array(0);
+const api = window.sandShared = window.sandShared || {};
+api.brush = api.brush || 12;                 // ブラシの半径（セル）。砂場のページの UI から変える
+const nowMin = () => Math.floor((Date.now() + timeOffset - EPOCH) / 60000);
+const curTick = () => { const n = nowMin(); return n - (((n % REFILL_TICK) + REFILL_TICK) % REFILL_TICK); };
+function sharedInit() {
+  dugT = new Float32Array(W * H).fill(NEVER);
+  dugR = new Float32Array(W * H);             // そこを掘ったブラシの半径（盛り上がりの大きさに使う）
+  surf0 = new Float32Array(W * H);
+  let top = 0;
+  for (let i = 0; i < W * H; i++) { const v = DEPTH_MAX + t0[i]; surf0[i] = v; if (v > top) top = v; }
+  RINF = Math.ceil((top - FLOOR) / TALUS) + RIM_MAX_W + 2;     // 掘った場所が形に影響する距離
+  tickMin = curTick();
+  resetSurface();
+}
+function resetSurface() {
+  hMax = 0;
+  for (let i = 0; i < W * H; i++) { h[i] = surf0[i]; m[i] = m0[i]; if (h[i] > hMax) hMax = h[i]; }
+  gx0 = gy0 = Infinity; gx1 = gy1 = -Infinity; dx0 = dy0 = Infinity; dx1 = dy1 = -Infinity;
+  markChanged(0, 0, W - 1, H - 1); needDraw = true; wake();
+}
+function markDirty(x0, y0, x1, y1) {
+  if (x0 < dx0) dx0 = x0; if (y0 < dy0) dy0 = y0; if (x1 > dx1) dx1 = x1; if (y1 > dy1) dy1 = y1;
+  if (x0 < gx0) gx0 = x0; if (y0 < gy0) gy0 = y0; if (x1 > gx1) gx1 = x1; if (y1 > gy1) gy1 = y1;
+}
+// 掘った跡の残り具合 1（掘ったばかり）→ 0（元に戻った）
+function freshAt(i) {
+  const t = dugT[i];
+  if (t <= NEVER) return 0;
+  const q = 1 - Math.max(0, tickMin - t) / (REFILL_HOURS * 60);
+  return q > 0 ? q : 0;
+}
+// 範囲 (x0..x1, y0..y1) の砂の形を求め直す
+//   安息角で崩れた形 = 「まわりの砂の高さ − 傾き × 距離」の最大（5×5 の距離変換で、ほぼ円く求める）
+function recompute(x0, y0, x1, y1) {
+  const wx0 = Math.max(0, x0 - RINF), wy0 = Math.max(0, y0 - RINF), wx1 = Math.min(W - 1, x1 + RINF), wy1 = Math.min(H - 1, y1 + RINF);   // 書き換える範囲
+  const cx0 = Math.max(0, wx0 - RINF - 3), cy0 = Math.max(0, wy0 - RINF - 3), cx1 = Math.min(W - 1, wx1 + RINF + 3), cy1 = Math.min(H - 1, wy1 + RINF + 3);   // 計算に使う範囲
+  const cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1, n = cw * ch;
+  if (scV.length < n) { scV = new Float32Array(n); scD = new Float32Array(n); scA = new Float32Array(n); scE = new Float32Array(n); scQ = new Float32Array(n); scH = new Float32Array(n); scT = new Float32Array(n); scR = new Float32Array(n); }
+  const V = scV, D = scD, A = scA, Q = scQ, R = scR, S = TALUS;
+  for (let y = 0; y < ch; y++) for (let x = 0, j = y * cw, i = (y + cy0) * W + cx0; x < cw; x++, j++, i++) {
+    const q = freshAt(i), s0 = surf0[i];
+    const f = s0 - (s0 - FLOOR) * q;          // 穴の底：時間とともに上がってくる
+    V[j] = f; Q[j] = q;
+    if (q > 0) { D[j] = 0; A[j] = (s0 - f) * q; R[j] = dugR[i] * q; } else { D[j] = 1e9; A[j] = 0; R[j] = 0; }
+  }
+  // 近いマス（距離 1, √2, √5）から伝える。行きは左上から、帰りは右下から
+  const OX = [-1, -1, 1, -2, 2, -1, 1], OY = [0, -1, -1, -1, -1, -2, -2], OW = [1, SQ2, SQ2, SQ5, SQ5, SQ5, SQ5];
+  for (let pass = 0; pass < 2; pass++) {
+    const sg = pass ? -1 : 1;
+    for (let yy = 0; yy < ch; yy++) {
+      const y = pass ? ch - 1 - yy : yy;
+      for (let xx = 0; xx < cw; xx++) {
+        const x = pass ? cw - 1 - xx : xx, j = y * cw + x;
+        let v = V[j], d = D[j], a = A[j], rr = R[j];
+        for (let k = 0; k < 7; k++) {
+          const nx = x + sg * OX[k], ny = y + sg * OY[k];
+          if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue;
+          const q = ny * cw + nx, w = OW[k];
+          const vv = V[q] - S * w; if (vv > v) v = vv;
+          const dd = D[q] + w;
+          if (dd < d || (dd === d && (A[q] > a || (A[q] === a && R[q] > rr)))) { d = dd; a = A[q]; rr = R[q]; }
+        }
+        V[j] = v; D[j] = d; A[j] = a; R[j] = rr;
+      }
+    }
+  }
+  // 掘った跡の面を少しだけぼかす（距離の近似でできる細かい筋を消す）
+  //   E  : 掘れた深さ（ふちの盛り上がりはマイナス）。掘っていない所は 0 なので、ぼかしても地形は変わらない
+  //   Hd : 掘った後の面の高さ（盛り上がり込み）。穴の中はこちらを使う（元の地形の細かい凹凸が穴の底に透けて見えないように）
+  const E = scE, Hd = scH, T = scT;
+  for (let y = 0; y < ch; y++) for (let x = 0, j = y * cw, i = (y + cy0) * W + cx0; x < cw; x++, j++, i++) {
+    const s0 = surf0[i];
+    // 押しのけた砂の盛り上がり：ブラシが太いほど広く高い（傾きは安息角より緩く）。穴のふちのすぐ外で高く、外へなだらかに
+    let rim = 0;
+    if (D[j] > 0 && A[j] > 0) {
+      const rw = Math.min(RIM_MAX_W, 2 + 0.8 * R[j]);
+      if (D[j] < rw) {
+        const rh = Math.min(0.48 * A[j], 0.45 * S * rw);
+        const t = D[j] / rw;
+        rim = Math.min(rh * (1 - t) * (1 - t) * (1 + 2 * t), 0.8 * S * Math.max(0, D[j] - 1));   // 穴のふちからは壁より緩い傾きで上がり、外側の端はなめらかに 0 へ
+      }
+    }
+    const q = Q[j], vv = V[j] < s0 ? V[j] : s0;
+    E[j] = (s0 - vv) * q - rim;
+    Hd[j] = s0 - E[j];                       // 掘った後の面（盛り上がりも、戻り具合も含めた形）
+  }
+  const K = [1, 4, 6, 4, 1];
+  const blur = (src, tmp) => {               // 5×5 のぼかし（結果は src に戻す）
+    for (let y = 0; y < ch; y++) for (let x = 0, j = y * cw; x < cw; x++, j++) {
+      let a = 0, ws = 0;
+      for (let k = -2; k <= 2; k++) { const xx = x + k; if (xx < 0 || xx >= cw) continue; a += K[k + 2] * src[j + k]; ws += K[k + 2]; }
+      tmp[j] = a / ws;
+    }
+    for (let y = 0; y < ch; y++) for (let x = 0, j = y * cw; x < cw; x++, j++) {
+      let a = 0, ws = 0;
+      for (let k = -2; k <= 2; k++) { const yy = y + k; if (yy < 0 || yy >= ch) continue; a += K[k + 2] * tmp[j + k * cw]; ws += K[k + 2]; }
+      src[j] = a / ws;
+    }
+  };
+  blur(E, T); blur(Hd, T);
+  for (let y = wy0; y <= wy1; y++) for (let x = wx0, i = y * W + wx0, j = (y - cy0) * cw + (wx0 - cx0); x <= wx1; x++, i++, j++) {
+    const s0 = surf0[i], e = E[j];
+    let v = s0 - e;                                         // 掘っていない所・浅い所：元の地形 − 掘れた深さ
+    if (e > 0) {                                            // 掘った所：穴の中は、ぼかした面に寄せる
+      v += (Hd[j] - v) * smooth(0.3, 3, e);                 // 戻るにつれて、元の地形の模様もだんだん戻ってくる
+    }
+    v = Math.max(FLOOR, v);
+    h[i] = v; if (v > hMax) hMax = v;
+    m[i] = m0[i] * (1 - smooth(0, 1.2, e > 0 ? e : -2 * e));
+  }
+  markChanged(wx0, wy0, wx1, wy1);
+  needDraw = true;
+}
+function sharedFlush() {
+  if (dx0 > dx1 || !dugT) return;
+  const x0 = dx0, y0 = dy0, x1 = dx1, y1 = dy1;
+  dx0 = dy0 = Infinity; dx1 = dy1 = -Infinity;
+  recompute(x0, y0, x1, y1);
+}
+// 時間がたったら、掘った跡ぜんぶを少しだけ埋め戻す
+function checkTick() {
+  if (!dugT) return;
+  const t = curTick();
+  if (t === tickMin) return;
+  tickMin = t;
+  if (gx0 <= gx1) { dx0 = gx0; dy0 = gy0; dx1 = gx1; dy1 = gy1; wake(); }
+}
+if (SHARED) setInterval(checkTick, 15000);
+// 半径 r8/8 のブラシで (ax,ay)→(bx,by) をなぞる（座標は 8 倍の整数、T は掘った時刻（分））
+function carveSeg(r8, ax8, ay8, bx8, by8, T) {
+  if (!dugT) return;
+  const r = r8 / 8, ax = ax8 / 8, ay = ay8 / 8, bx = bx8 / 8, by = by8 / 8, r2 = r * r;
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + r));
+  const y0 = Math.max(0, Math.floor(Math.min(ay, by) - r)), y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by) + r));
+  if (x0 > x1 || y0 > y1) return;
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  let hit = false;
+  for (let y = y0; y <= y1; y++) for (let x = x0, i = y * W + x0; x <= x1; x++, i++) {
+    let t = L2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / L2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = x - (ax + t * dx), ey = y - (ay + t * dy);
+    if (ex * ex + ey * ey <= r2 && (T > dugT[i] || (T === dugT[i] && r > dugR[i]))) { dugT[i] = T; dugR[i] = r; hit = true; }   // 新しいほう（同時なら太いほう）
+  }
+  if (hit) { markDirty(x0, y0, x1, y1); wake(); }
+}
+// 自分の線：点を 8 倍の整数にしてから掘り、同じ値をサーバーへ送る（api.onLocal）
+function sharedInput() {
+  const send = api.onLocal || (() => {});
+  for (const [id, p] of ptrs) {
+    if (p.hold) continue;               // 指で触った直後は、2 本目の指が来ないか少し待つ
+    const q = p.q;
+    for (let k = 0; k < q.length; k += 3) {
+      const x8 = Math.round(q[k] * 8), y8 = Math.round(q[k + 1] * 8);
+      if (p.lx === null) {
+        p.s = ++localSeq; p.r8 = Math.max(8, Math.min(240, Math.round(api.brush * 8))); p.T = nowMin();
+        p.lx = x8; p.ly = y8;
+        carveSeg(p.r8, x8, y8, x8, y8, p.T);
+        send({ t: 'b', s: p.s, r: p.r8, T: p.T, p: [x8, y8] });
+        continue;
+      }
+      const dd = Math.hypot(x8 - p.lx, y8 - p.ly);
+      if (dd < Math.max(2, p.r8 * 0.08)) continue;            // 細かすぎる点は送らない
+      carveSeg(p.r8, p.lx, p.ly, x8, y8, p.T);
+      p.lx = x8; p.ly = y8;
+      send({ t: 'p', s: p.s, p: [x8, y8] });
+    }
+    q.length = 0;
+    if (p.up) { if (p.s) send({ t: 'e', s: p.s }); ptrs.delete(id); }
+  }
+}
+// ほかの人の線・保存されている線を掘る（sunaba.js から呼ぶ）
+api.carve = (r8, pts, T, cont) => {    // pts: [x,y,x,y,...] を順につないでなぞる（cont: 線の続きなので始点の丸は省く）
+  if (pts.length < 2) return;
+  if (!cont) carveSeg(r8, pts[0], pts[1], pts[0], pts[1], T);
+  for (let i = 2; i < pts.length; i += 2) carveSeg(r8, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], T);
+};
+api.flatten = () => { if (!dugT) return; dugT.fill(NEVER); dugR.fill(0); resetSurface(); };
+api.setTime = serverNow => { timeOffset = serverNow - Date.now(); checkTick(); };   // サーバーの時計に合わせる
+api.nowMin = nowMin;
+api.flush = () => sharedFlush();
+api.heightAt = (x, y) => h ? h[Math.round(y) * W + Math.round(x)] : 0;   // 確認用（セル座標）
+api.cell = () => CELL;
+
+// ---- 見えている位置（スクロール） ------------------------------------------------
+//   パソコン: ホイール・トラックパッド、スペースキーかホイールボタンを押しながらドラッグ、矢印キー
+//   スマホ  : 指 2 本でドラッグ（指 1 本は描く）
+let viewX = 0, viewY = 0, viewSet = false;
+function setView(x, y) {
+  const vw = cssW || window.innerWidth, vh = cssH || window.innerHeight;
+  viewX = vw >= WORLD_W ? (WORLD_W - vw) / 2 : Math.min(WORLD_W - vw, Math.max(0, x));
+  viewY = vh >= WORLD_H ? (WORLD_H - vh) / 2 : Math.min(WORLD_H - vh, Math.max(0, y));
+  gl.uniform2f(uOff, viewX / CELL, viewY / CELL);
+  gl.uniform2f(uOffPx, viewX, viewY);
+  needDraw = true; wake();
+  if (api.onView) api.onView(viewX, viewY, vw, vh, WORLD_W, WORLD_H);
+}
+api.scrollTo = (x, y) => setView(x, y);                 // 砂場の座標（px）を左上に
+api.center = (x, y) => setView(x - (cssW || innerWidth) / 2, y - (cssH || innerHeight) / 2);
+api.world = () => ({ w: WORLD_W, h: WORLD_H });
+if (SHARED) {
+  window.addEventListener('wheel', e => {
+    if (e.ctrlKey) return;                              // ピンチ（拡大）はブラウザに任せる
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
+    let dx = e.deltaX * k, dy = e.deltaY * k;
+    if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+    setView(viewX + dx, viewY + dy);
+  }, { passive: false });
+  window.addEventListener('keydown', e => {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.code === 'Space') { spaceDown = true; cv.style.cursor = 'grab'; e.preventDefault(); return; }
+    const st = e.shiftKey ? 600 : 120;
+    const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+    if (d) { e.preventDefault(); setView(viewX + d[0], viewY + d[1]); }
+  });
+  window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceDown = false; cv.style.cursor = ''; } });
+}
+let spaceDown = false, pan = null;
+const touches = new Map();          // 砂に触れている指 id → 位置
+function midpoint() { let x = 0, y = 0; for (const t of touches.values()) { x += t.x; y += t.y; } return [x / touches.size, y / touches.size]; }
+function sharedDown(e, onSand) {
+  if (!onSand || !sharedReady) return;
+  e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size >= 2) {                            // 2 本目の指：描きかけをやめてスクロールにする
+      for (const id of touches.keys()) {
+        const p = ptrs.get(id);
+        if (p) { if (p.hold) ptrs.delete(id); else p.up = true; }
+      }
+      const [mx, my] = midpoint(); pan = { x: mx, y: my, vx: viewX, vy: viewY, touch: true };
+      return;
+    }
+    startStroke(e.pointerId, e);
+    const p = ptrs.get(e.pointerId);
+    if (p) { p.hold = true; setTimeout(() => { p.hold = false; wake(); }, 70); }
+    return;
+  }
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {   // ホイールボタン / スペース + ドラッグ
+    pan = { x: e.clientX, y: e.clientY, vx: viewX, vy: viewY, id: e.pointerId };
+    cv.style.cursor = 'grabbing';
+    return;
+  }
+  if (e.button > 0) return;
+  startStroke(e.pointerId, e);
+}
+if (SHARED) {
+  window.addEventListener('pointermove', e => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pan) return;
+    if (pan.touch) { const [mx, my] = midpoint(); setView(pan.vx - (mx - pan.x), pan.vy - (my - pan.y)); }
+    else if (e.pointerId === pan.id) setView(pan.vx - (e.clientX - pan.x), pan.vy - (e.clientY - pan.y));
+  });
+  const up = e => {
+    touches.delete(e.pointerId);
+    if (pan && (pan.touch ? touches.size === 0 : e.pointerId === pan.id)) { pan = null; cv.style.cursor = spaceDown ? 'grab' : ''; }
+    else if (pan && pan.touch && touches.size) { const [mx, my] = midpoint(); pan = { x: mx, y: my, vx: viewX, vy: viewY, touch: true }; }
+  };
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+api.digest = () => {                // 確認用：掘った跡と砂の形の要約（全員の画面で同じになるはず）
+  if (!dugT) return ''; sharedFlush(); let s1 = 0, s2 = 0;
+  for (let i = 0; i < dugT.length; i++) { if (dugT[i] > NEVER) s1 += dugT[i] % 1000 * (i % 997 + 1); s2 += h[i] * (i % 991 + 1); }
+  return s1.toFixed(0) + '/' + s2.toFixed(2);
+};
+api.start = seed => enqueue(async () => {   // サーバーから砂場の種を受け取ってから砂を作る
+  setSeed(seed >>> 0); sharedSeeded = true;
+  W = H = 0;
+  if (!viewSet) { viewSet = true; viewX = (WORLD_W - innerWidth) / 2; viewY = (WORLD_H - innerHeight) / 2; }   // 最初は真ん中
+  await resize(false);
+  sharedReady = true;
+  docEl.classList.add('sand-ready');
+});
+
+// ===========================================================================
 // ループ（操作中・崩落中・風で埋まっている途中だけ動き、それ以外は停止）
 // ===========================================================================
 let running = false, last = 0, simAcc = 0;
@@ -984,8 +1307,9 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   frameNo++;
   processInput();
-  relax();
-  const healing = WIND > 0 && hx0 <= hx1;
+  if (SHARED) sharedFlush();
+  if (!SHARED) relax();
+  const healing = !SHARED && WIND > 0 && hx0 <= hx1;
   if (healing) {
     updateWind(dt);
     simAcc += dt;
@@ -1001,9 +1325,9 @@ function frame(now) {
   else running = false;
 }
 
-// R キーで地形を作り直す
+// R キーで地形を作り直す（共有の砂場では使わない）
 window.addEventListener('keydown', e => {
-  if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+  if (!SHARED && (e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
     enqueue(async () => { useSeed(true); await alloc(W, H, false); needDraw = true; wake(); });
   }
 });
@@ -1013,6 +1337,7 @@ window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() =
 // ===========================================================================
 // 開始
 // ===========================================================================
+if (SHARED) { if (api.onReady) api.onReady(); return; }
 useSeed(false);
 enqueue(async () => {
   await resize(false);

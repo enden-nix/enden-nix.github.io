@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja" class="sunaba-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>砂場 | enden.moe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 文字の形（Web フォント）は後から読み込む。待たずに「読み込み中…」を出すため -->
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="static/style.css?v=6a3d2190">
+</head>
+<body class="page-sunaba" data-ws="wss://enden-sunaba.enden-kpc.workers.dev/ws">
+<div class="sunaba-loading" id="sunaba-loading" aria-live="polite"><p>読み込み中…</p></div>
+<canvas id="sand" data-shared aria-label="みんなで描ける砂場"></canvas>
+<header class="sunaba-bar">
+  <a class="site-title" href="index.html">enden.moe</a>
+</header>
+<p class="sunaba-status" id="sunaba-status" role="status"></p>
+<div class="sunaba-tools">
+  <label class="sunaba-brush">Brush Size
+    <input type="range" id="sunaba-brush" min="1" max="30" step="0.5" value="8">
+    <span class="sunaba-brush-dot" id="sunaba-brush-dot"></span>
+  </label>
+  <button type="button" id="sunaba-flatten" hidden>砂場を均す</button>
+</div>
+<div class="sunaba-map" id="sunaba-map" title="全体図（押すとその場所へ移動）"><div class="sunaba-map-view" id="sunaba-map-view"></div></div>
+<div class="sunaba-cursor" id="sunaba-cursor" hidden></div>
+<script src="static/sunaba.js?v=6a3d2190" defer></script>
+<script src="static/sand.js?v=6a3d2190" defer></script>
+</body>
+</html>
