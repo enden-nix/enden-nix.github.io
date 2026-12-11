@@ -119,12 +119,11 @@ try { savedMode = localStorage.getItem('sunaba-mode') === 'fill' ? 'fill' : 'dig
 setMode(savedMode);
 
 // ---- ブラシの太さ -------------------------------------------------------------
-const range = $('sunaba-brush'), dot = $('sunaba-brush-dot'), ring = $('sunaba-cursor');
+const range = $('sunaba-brush'), ring = $('sunaba-cursor');
 const cv = document.getElementById('sand');
 function setBrush(v) {
   api.brush = v;
   const px = 2 * v * (api.cell ? api.cell() : 2.6);
-  dot.style.width = dot.style.height = Math.max(2, Math.min(40, px)) + 'px';
   ring.style.width = ring.style.height = px + 'px';
   try { localStorage.setItem('sunaba-brush', String(v)); } catch (_) {}
 }

@@ -354,7 +354,6 @@ html a.sunaba-entrance.open { pointer-events: auto; cursor: pointer; }   /* æ–‡å
 }
 .sunaba-brush { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .sunaba-brush input { width: min(320px, 46vw); accent-color: var(--ink); }
-.sunaba-brush-dot { display: inline-block; border-radius: 50%; background: currentColor; opacity: .5; }
 #sunaba-flatten { font: inherit; color: var(--ink); background: none; border: 1px solid currentColor; border-radius: 4px; padding: 2px 12px; cursor: pointer; }
 .sunaba-status {
   position: fixed; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 2;
