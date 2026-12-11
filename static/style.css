@@ -408,3 +408,9 @@ html.sunaba-ready .sunaba-loading { opacity: 0; pointer-events: none; }
 .sunaba-mode button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土のときはブラシの輪を点線に */
 @media (max-width: 640px) { .sunaba-brush input { width: 28vw; } .sunaba-tools { gap: 12px; } }
+
+/* 全体図の上の、ほかの人のブラシの位置 */
+.sunaba-map-other {
+  position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%;
+  background: var(--ink); pointer-events: none; transition: left .15s linear, top .15s linear;
+}

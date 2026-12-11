@@ -41,6 +41,7 @@ function applyAll(strokes, v) {
 }
 function onMessage(m) {
   if (m.t === 'init') {
+    clearOthers();
     remote.clear();
     sandReady.then(async () => {
       api.setTime(m.now);
@@ -62,6 +63,8 @@ function onMessage(m) {
     const st = remote.get(m.id); if (st) st.ended = true;
   } else if (m.t === 'flat') {
     remote.clear(); if (started) api.flatten();
+  } else if (m.t === 'c') {
+    showOther(m);
   } else if (m.t === 'err') {
     setStatus(m.msg);
   }
@@ -142,7 +145,10 @@ cv.addEventListener('pointerleave', () => { ring.hidden = true; });
 
 // ---- 全体図（今見えている場所。押すとそこへ移動） --------------------------------------
 const map = $('sunaba-map'), mapView = $('sunaba-map-view');
+let view = { x: 0, y: 0 };
 api.onView = (x, y, vw, vh, ww, wh) => {
+  view = { x, y };
+  if (lastPtr && lastPtr.mouse) sendCursor(lastPtr.cx, lastPtr.cy);   // スクロールすると、ブラシの砂場の上での位置も変わる
   const k = map.clientWidth / ww;
   mapView.style.left = Math.max(0, x * k) + 'px'; mapView.style.top = Math.max(0, y * k) + 'px';
   mapView.style.width = Math.min(map.clientWidth, vw * k) + 'px'; mapView.style.height = Math.min(map.clientHeight, vh * k) + 'px';
@@ -154,6 +160,34 @@ function mapJump(e) {
 }
 map.addEventListener('pointerdown', e => { e.preventDefault(); map.setPointerCapture(e.pointerId); mapJump(e); });
 map.addEventListener('pointermove', e => { if (e.buttons) mapJump(e); });
+
+// ---- ほかの人のブラシの位置（全体図にオレンジの点で出す） ---------------------------------
+//   自分のブラシの位置（砂場の上の px）を、動いたときだけ 0.15 秒に 1 回まで送る。保存はされず、今いる人に届くだけ
+let lastPtr = null, cTimer = 0, cLast = 0, cPending = null;
+function sendCursor(cx, cy) {
+  const w = api.world ? api.world() : { w: 5120, h: 2880 };
+  cPending = { t: 'c', x: Math.round(Math.max(0, Math.min(w.w, cx + view.x))), y: Math.round(Math.max(0, Math.min(w.h, cy + view.y))) };
+  const wait = 150 - (Date.now() - cLast);
+  if (wait <= 0) flushCursor(); else if (!cTimer) cTimer = setTimeout(flushCursor, wait);
+}
+function flushCursor() { cTimer = 0; if (!cPending) return; cLast = Date.now(); send(cPending); cPending = null; }
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' && !e.buttons) return;
+  lastPtr = { cx: e.clientX, cy: e.clientY, mouse: e.pointerType !== 'touch' };
+  sendCursor(e.clientX, e.clientY);
+});
+cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { lastPtr = null; clearTimeout(cTimer); cTimer = 0; cPending = null; send({ t: 'c', off: 1 }); } });
+const others = new Map();   // 接続番号 → { el, t }
+function showOther(m) {
+  let o = others.get(m.id);
+  if (m.off) { if (o) { o.el.remove(); others.delete(m.id); } return; }
+  if (!o) { o = { el: document.createElement('i') }; o.el.className = 'sunaba-map-other'; map.append(o.el); others.set(m.id, o); }
+  const w = api.world ? api.world() : { w: 5120, h: 2880 }, k = map.clientWidth / w.w;
+  o.el.style.left = (m.x * k) + 'px'; o.el.style.top = (m.y * k) + 'px';
+  o.t = Date.now();
+}
+function clearOthers() { for (const o of others.values()) o.el.remove(); others.clear(); }
+setInterval(() => { const now = Date.now(); for (const [id, o] of others) if (now - o.t > 60000) { o.el.remove(); others.delete(id); } }, 5000);   // 1 分動きのない人は消す
 
 // ---- 管理者：砂場を均す（アドレスの最後に #admin を付けると出る） --------------------
 const flat = $('sunaba-flatten');
