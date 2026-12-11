@@ -397,3 +397,14 @@ html.sunaba-page .sunaba-brush, html.sunaba-page .sunaba-status { color: var(--s
 }
 .sunaba-loading p { margin: 0; color: var(--sunaba-loading); --mask-color: var(--sunaba-loading); }
 html.sunaba-ready .sunaba-loading { opacity: 0; pointer-events: none; }
+
+/* 道具の切り替え（Dig = 掘る / Fill = 盛り土）。選んでいる方だけアクセント色と下線 */
+.sunaba-mode { display: flex; gap: 14px; }
+.sunaba-mode button {
+  font: inherit; background: none; border: 0; padding: 2px 0; cursor: pointer;
+  color: var(--sunaba-ui); border-bottom: 1px solid transparent;
+  font-size: var(--small-size); font-weight: var(--small-weight); letter-spacing: var(--small-spacing);
+}
+.sunaba-mode button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土のときはブラシの輪を点線に */
+@media (max-width: 640px) { .sunaba-brush input { width: 28vw; } .sunaba-tools { gap: 12px; } }

@@ -32,7 +32,13 @@ setInterval(() => { for (const s of [...pending.keys()]) flushPts(s); }, 50);
 // ---- 受け取る -------------------------------------------------------------
 //   ほかの人の線は、届いた点を少しずつ（約 0.05 秒かけて）掘って、なめらかに伸びるように見せる
 const remote = new Map();   // id → {r, last:[x,y], q:[...], ended}
-function applyAll(strokes) { for (const s of strokes) api.carve(s[1], s.slice(3), s[2]); }   // [id, 半径, 時刻, x,y,...]
+// 保存されている線。新しい形（v: 2）は [id, 半径, 時刻（秒）, 種類, x,y,...]、古い形は [id, 半径, 時刻（分）, x,y,...]（掘るだけ）
+function applyAll(strokes, v) {
+  for (const s of strokes) {
+    if (v === 2) api.carve(s[1], s.slice(4), s[2], s[3]);
+    else api.carve(s[1], s.slice(3), s[2] * 60, 0);
+  }
+}
 function onMessage(m) {
   if (m.t === 'init') {
     remote.clear();
@@ -41,14 +47,15 @@ function onMessage(m) {
       if (!started) {
         setStatus('砂場を作っています（最初の 1 回は少し時間がかかります）');
         await api.start(m.seed);
-        applyAll(m.strokes); api.flush && api.flush();
+        applyAll(m.strokes, m.v); api.flush && api.flush();
         ready();
-      } else { api.flatten(); applyAll(m.strokes); }
+      } else { api.flatten(); applyAll(m.strokes, m.v); }
       setStatus('');
     });
   } else if (m.t === 'b') {
-    remote.set(m.id, { r: m.r, T: m.T, last: m.p.slice(0, 2), q: [], ended: false });
-    if (started) api.carve(m.r, m.p, m.T);
+    const T = m.Ts !== undefined ? m.Ts : m.T * 60, k = m.k || 0;
+    remote.set(m.id, { r: m.r, T, k, last: m.p.slice(0, 2), q: [], ended: false });
+    if (started) api.carve(m.r, m.p, T, k);
   } else if (m.t === 'p') {
     const st = remote.get(m.id); if (st) st.q.push(...m.p);
   } else if (m.t === 'e') {
@@ -67,7 +74,7 @@ function tick(now) {
     if (n) {
       const take = Math.min(n, Math.max(1, Math.ceil(n * dt / 0.05)));
       const seg = st.last.concat(st.q.splice(0, take * 2));
-      api.carve(st.r, seg, st.T, true);
+      api.carve(st.r, seg, st.T, st.k, true);
       st.last = seg.slice(-2);
     } else if (st.ended) remote.delete(id);
   }
@@ -94,6 +101,19 @@ function later() {
 function ready() { started = true; document.documentElement.classList.add('sunaba-ready'); }   // 読み込み中の画面を消す
 if (PREVIEW) sandReady.then(() => api.start(20261211)).then(ready);
 else connect();
+
+// ---- 道具（掘る / 盛り土） ----------------------------------------------------------
+const modeBtns = document.querySelectorAll('.sunaba-mode button');
+function setMode(mode) {
+  api.mode = mode;
+  for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  document.documentElement.classList.toggle('sunaba-filling', mode === 'fill');
+  try { localStorage.setItem('sunaba-mode', mode); } catch (_) {}
+}
+for (const b of modeBtns) b.addEventListener('click', () => setMode(b.dataset.mode));
+let savedMode = 'dig';
+try { savedMode = localStorage.getItem('sunaba-mode') === 'fill' ? 'fill' : 'dig'; } catch (_) {}
+setMode(savedMode);
 
 // ---- ブラシの太さ -------------------------------------------------------------
 const range = $('sunaba-brush'), dot = $('sunaba-brush-dot'), ring = $('sunaba-cursor');

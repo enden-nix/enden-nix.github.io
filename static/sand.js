@@ -1132,10 +1132,10 @@ const FLOOR = 1;                     // 砂の底の高さ（砂の層の厚さ�
 const REFILL_HOURS = 24 * 30;        // 砂が戻る速さ：掘った跡がすっかり元に戻るまでの時間（30 日。細い溝も大きな穴も、だんだん浅くなる）
 const REFILL_TICK = 2;               // 何分ごとにまとめて戻すか
 const EPOCH = Date.UTC(2026, 0, 1);  // 時刻の基準（サーバーと同じにする）
-const NEVER = -1e9;
+const NEVER = -1e18;
 const RIM_MAX_W = 24;                // 押しのけた砂の盛り上がりの、いちばん広いときの幅（セル）。ブラシが太いほど広く高く盛り上がる
 const SQ2 = Math.SQRT2, SQ5 = Math.sqrt(5);
-let dugT = null, surf0 = null, sharedReady = false, sharedSeeded = false, localSeq = 0;
+let dugT = null, fillT = null, surf0 = null, sharedReady = false, sharedSeeded = false, localSeq = 0;
 let timeOffset = 0, tickMin = 0, RINF = 0;
 let dx0 = Infinity, dy0 = Infinity, dx1 = -Infinity, dy1 = -Infinity;     // 計算し直す範囲
 let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;     // 一度でも掘られた範囲
@@ -1144,9 +1144,11 @@ let scV = new Float32Array(0), scD = new Float32Array(0), scA = new Float32Array
 const api = window.sandShared = window.sandShared || {};
 api.brush = api.brush || 12;                 // ブラシの半径（セル）。砂場のページの UI から変える
 const nowMin = () => Math.floor((Date.now() + timeOffset - EPOCH) / 60000);
+const nowSec = () => Math.floor((Date.now() + timeOffset - EPOCH) / 1000);   // 線の時刻（秒）
 const curTick = () => { const n = nowMin(); return n - (((n % REFILL_TICK) + REFILL_TICK) % REFILL_TICK); };
 function sharedInit() {
-  dugT = new Float32Array(W * H).fill(NEVER);
+  dugT = new Float64Array(W * H).fill(NEVER);     // そこを最後に掘った時刻（秒）
+  fillT = new Float64Array(W * H).fill(NEVER);    // そこを最後に盛り土した時刻（秒）。掘った時刻より新しければ、元の高さに戻っている
   dugR = new Float32Array(W * H);             // そこを掘ったブラシの半径（盛り上がりの大きさに使う）
   surf0 = new Float32Array(W * H);
   let top = 0;
@@ -1165,11 +1167,18 @@ function markDirty(x0, y0, x1, y1) {
   if (x0 < dx0) dx0 = x0; if (y0 < dy0) dy0 = y0; if (x1 > dx1) dx1 = x1; if (y1 > dy1) dy1 = y1;
   if (x0 < gx0) gx0 = x0; if (y0 < gy0) gy0 = y0; if (x1 > gx1) gx1 = x1; if (y1 > gy1) gy1 = y1;
 }
-// 掘った跡の残り具合 1（掘ったばかり）→ 0（元に戻った）
+// 掘った跡の残り具合 1（掘ったばかり）→ 0（元に戻った）。あとから盛り土されていたら 0
 function freshAt(i) {
   const t = dugT[i];
-  if (t <= NEVER) return 0;
-  const q = 1 - Math.max(0, tickMin - t) / (REFILL_HOURS * 60);
+  if (t <= NEVER || t <= fillT[i]) return 0;
+  const q = 1 - Math.max(0, tickMin * 60 - t) / (REFILL_HOURS * 3600);
+  return q > 0 ? q : 0;
+}
+// 盛り土したばかりの所（風紋がまだない）1 → 0
+function filledAt(i) {
+  const t = fillT[i];
+  if (t <= NEVER || t < dugT[i]) return 0;
+  const q = 1 - Math.max(0, tickMin * 60 - t) / (REFILL_HOURS * 3600);
   return q > 0 ? q : 0;
 }
 // 範囲 (x0..x1, y0..y1) の砂の形を求め直す
@@ -1249,7 +1258,7 @@ function recompute(x0, y0, x1, y1) {
     }
     v = Math.max(FLOOR, v);
     h[i] = v; if (v > hMax) hMax = v;
-    m[i] = m0[i] * (1 - smooth(0, 1.2, e > 0 ? e : -2 * e));
+    m[i] = m0[i] * (1 - smooth(0, 1.2, e > 0 ? e : -2 * e)) * (1 - filledAt(i));   // 盛り土した所は風紋が消え、ゆっくり戻る
   }
   markChanged(wx0, wy0, wx1, wy1);
   needDraw = true;
@@ -1269,8 +1278,9 @@ function checkTick() {
   if (gx0 <= gx1) { dx0 = gx0; dy0 = gy0; dx1 = gx1; dy1 = gy1; wake(); }
 }
 if (SHARED) setInterval(checkTick, 15000);
-// 半径 r8/8 のブラシで (ax,ay)→(bx,by) をなぞる（座標は 8 倍の整数、T は掘った時刻（分））
-function carveSeg(r8, ax8, ay8, bx8, by8, T) {
+// 半径 r8/8 のブラシで (ax,ay)→(bx,by) をなぞる（座標は 8 倍の整数、T は時刻（秒）、kind 0: 掘る 1: 盛り土）
+//   どちらも「そのマスで最後に掘った時刻・最後に盛り土した時刻」を新しいほうに更新するだけ（順番によらず同じ結果になる）
+function carveSeg(r8, ax8, ay8, bx8, by8, T, kind) {
   if (!dugT) return;
   const r = r8 / 8, ax = ax8 / 8, ay = ay8 / 8, bx = bx8 / 8, by = by8 / 8, r2 = r * r;
   const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx) + r));
@@ -1282,7 +1292,9 @@ function carveSeg(r8, ax8, ay8, bx8, by8, T) {
     let t = L2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / L2 : 0;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     const ex = x - (ax + t * dx), ey = y - (ay + t * dy);
-    if (ex * ex + ey * ey <= r2 && (T > dugT[i] || (T === dugT[i] && r > dugR[i]))) { dugT[i] = T; dugR[i] = r; hit = true; }   // 新しいほう（同時なら太いほう）
+    if (ex * ex + ey * ey > r2) continue;
+    if (kind === 1) { if (T > fillT[i]) { fillT[i] = T; hit = true; } }
+    else if (T > dugT[i] || (T === dugT[i] && r > dugR[i])) { dugT[i] = T; dugR[i] = r; hit = true; }   // 新しいほう（同時なら太いほう）
   }
   if (hit) { markDirty(x0, y0, x1, y1); wake(); }
 }
@@ -1295,15 +1307,15 @@ function sharedInput() {
     for (let k = 0; k < q.length; k += 3) {
       const x8 = Math.round(q[k] * 8), y8 = Math.round(q[k + 1] * 8);
       if (p.lx === null) {
-        p.s = ++localSeq; p.r8 = Math.max(8, Math.min(240, Math.round(api.brush * 8))); p.T = nowMin();
+        p.s = ++localSeq; p.r8 = Math.max(8, Math.min(240, Math.round(api.brush * 8))); p.T = nowSec(); p.k = api.mode === 'fill' ? 1 : 0;
         p.lx = x8; p.ly = y8;
-        carveSeg(p.r8, x8, y8, x8, y8, p.T);
-        send({ t: 'b', s: p.s, r: p.r8, T: p.T, p: [x8, y8] });
+        carveSeg(p.r8, x8, y8, x8, y8, p.T, p.k);
+        send({ t: 'b', s: p.s, r: p.r8, Ts: p.T, k: p.k, p: [x8, y8] });
         continue;
       }
       const dd = Math.hypot(x8 - p.lx, y8 - p.ly);
       if (dd < Math.max(2, p.r8 * 0.08)) continue;            // 細かすぎる点は送らない
-      carveSeg(p.r8, p.lx, p.ly, x8, y8, p.T);
+      carveSeg(p.r8, p.lx, p.ly, x8, y8, p.T, p.k);
       p.lx = x8; p.ly = y8;
       send({ t: 'p', s: p.s, p: [x8, y8] });
     }
@@ -1312,12 +1324,13 @@ function sharedInput() {
   }
 }
 // ほかの人の線・保存されている線を掘る（sunaba.js から呼ぶ）
-api.carve = (r8, pts, T, cont) => {    // pts: [x,y,x,y,...] を順につないでなぞる（cont: 線の続きなので始点の丸は省く）
+api.carve = (r8, pts, T, kind, cont) => {    // pts: [x,y,x,y,...] を順につないでなぞる（T: 時刻（秒）、kind 0: 掘る 1: 盛り土、cont: 線の続きなので始点の丸は省く）
   if (pts.length < 2) return;
-  if (!cont) carveSeg(r8, pts[0], pts[1], pts[0], pts[1], T);
-  for (let i = 2; i < pts.length; i += 2) carveSeg(r8, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], T);
+  if (!cont) carveSeg(r8, pts[0], pts[1], pts[0], pts[1], T, kind);
+  for (let i = 2; i < pts.length; i += 2) carveSeg(r8, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], T, kind);
 };
-api.flatten = () => { if (!dugT) return; dugT.fill(NEVER); dugR.fill(0); resetSurface(); };
+api.mode = api.mode || 'dig';                 // 'dig'（掘る）か 'fill'（盛り土）。砂場のページの UI から変える
+api.flatten = () => { if (!dugT) return; dugT.fill(NEVER); fillT.fill(NEVER); dugR.fill(0); resetSurface(); };
 api.setTime = serverNow => { timeOffset = serverNow - Date.now(); checkTick(); };   // サーバーの時計に合わせる
 api.nowMin = nowMin;
 api.flush = () => sharedFlush();
@@ -1404,7 +1417,7 @@ if (SHARED) {
 }
 api.digest = () => {                // 確認用：掘った跡と砂の形の要約（全員の画面で同じになるはず）
   if (!dugT) return ''; sharedFlush(); let s1 = 0, s2 = 0;
-  for (let i = 0; i < dugT.length; i++) { if (dugT[i] > NEVER) s1 += dugT[i] % 1000 * (i % 997 + 1); s2 += h[i] * (i % 991 + 1); }
+  for (let i = 0; i < dugT.length; i++) { if (dugT[i] > NEVER) s1 += dugT[i] % 1000 * (i % 997 + 1); if (fillT[i] > NEVER) s1 += fillT[i] % 1000 * (i % 983 + 1); s2 += h[i] * (i % 991 + 1); }
   return s1.toFixed(0) + '/' + s2.toFixed(2);
 };
 api.start = seed => enqueue(async () => {   // サーバーから砂場の種を受け取ってから砂を作る
