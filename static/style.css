@@ -413,3 +413,8 @@ html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土の�
   position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%;
   background: var(--ink); pointer-events: none; transition: left .15s linear, top .15s linear;
 }
+
+/* 砂絵のページ（sandart0001.html …）：画面いっぱいの砂絵と、左上のロゴだけ */
+.page-sandart { overflow: hidden; overscroll-behavior: none; }
+.sandart-bar { position: fixed; top: 0; left: 0; z-index: 2; padding: 14px 20px; }
+.sandart-bar .site-title { text-decoration: none; }

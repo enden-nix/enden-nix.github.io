@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ja" class="sandart-page">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sand Art 0001 | enden.moe</title>
+<meta name="description" content="enden の個人サイト。日々のメモと写真。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="static/style.css?v=4bec2606">
+<link rel="preload" href="sandart/0001.png" as="image">
+</head>
+<body class="page-sandart">
+<!-- 砂絵：画像の明るさを砂の高さにした背景（sand.js が data-heightmap の画像から砂を作る） -->
+<canvas id="sand" aria-label="砂絵" data-heightmap="sandart/0001.png" data-relief="24.0" data-invert="0" data-ripple="0.35"></canvas>
+<header class="sandart-bar">
+  <a class="site-title" href="index.html">enden.moe</a>
+</header>
+<script src="static/sand.js?v=4bec2606" defer></script>
+</body>
+</html>

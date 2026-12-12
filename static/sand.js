@@ -317,6 +317,8 @@ let TK = TKR / DUNE_SCALE;                                              // 砂�
 
 // 共有の砂場（<canvas id="sand" data-shared>）: 全員が同じ大きさの砂場を見る。画面に合わせて拡大縮小するだけ
 const SHARED = cv.hasAttribute('data-shared');
+// 砂絵のページ（<canvas id="sand" data-heightmap="…png">）: 地形を作る代わりに、画像の明るさを砂の高さにする
+const HMAP = !SHARED && cv.dataset.heightmap ? cv.dataset : null;
 const WORLD_W = 5120, WORLD_H = 2880;   // 共有の砂場の広さ（CSS px。5K の iMac の画面と同じ）。画面にはその一部が見え、縦横にスクロールできる
 const S_CELL = 4;                  // 共有の砂場の 1 セル = 4px（広いので起伏は少し粗く計算する。砂粒の細かさは変わらない）
 const SW = WORLD_W / S_CELL, SH = WORLD_H / S_CELL;   // セル数（1280 × 720）。サーバーと同じにする
@@ -402,7 +404,84 @@ async function genLocal(nW, nH) {
   rs = curSeed || 1;
   return { h: hh, rip, tile: genRipples() };
 }
+// ---- 砂絵：画像の明るさ → 砂の高さ -----------------------------------------------------
+//   画面を覆うように置き（はみ出た所は切れる）、少しぼかしてから、斜面を安息角より緩くする（砂として崩れない形にする）
+let hmLum = null, hmW = 0, hmH = 0;
+async function loadHeightmap() {
+  if (hmLum) return;
+  const img = new Image();
+  img.src = HMAP.heightmap;
+  await img.decode();
+  hmW = img.naturalWidth; hmH = img.naturalHeight;
+  const c = document.createElement('canvas'); c.width = hmW; c.height = hmH;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, hmW, hmH).data, inv = HMAP.invert === '1';
+  hmLum = new Float32Array(hmW * hmH);
+  for (let i = 0; i < hmLum.length; i++) {
+    const v = (0.2126 * d[4 * i] + 0.7152 * d[4 * i + 1] + 0.0722 * d[4 * i + 2]) / 255 * (d[4 * i + 3] / 255);   // 透明な所は低い
+    hmLum[i] = inv ? 1 - v : v;
+  }
+}
+async function heightmapTerrain(nW, nH) {
+  await loadHeightmap();
+  const s = Math.max(nW / hmW, nH / hmH);                 // 1 画素 = 何セルか（画面を覆う大きさ）
+  const ox = (nW - hmW * s) / 2, oy = (nH - hmH * s) / 2;
+  const k = Math.max(1, Math.min(8, Math.ceil(1 / s)));   // 画像のほうが細かいときは、まとめて平均する
+  const relief = (parseFloat(HMAP.relief) || 24) * Math.min(nW, nH) / 415;   // 画面が小さくても同じ見た目になるように
+  const BASE = 2;
+  let hh = new Float32Array(nW * nH);
+  for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) {
+    let a = 0;
+    for (let sy = 0; sy < k; sy++) for (let sx = 0; sx < k; sx++) {
+      const u = Math.min(hmW - 1, Math.max(0, Math.floor((x + (sx + 0.5) / k - ox) / s)));
+      const v = Math.min(hmH - 1, Math.max(0, Math.floor((y + (sy + 0.5) / k - oy) / s)));
+      a += hmLum[v * hmW + u];
+    }
+    hh[y * nW + x] = BASE + relief * a / (k * k);
+  }
+  const blur3 = src => {                                   // 少しぼかす（3×3）
+    const t = new Float32Array(nW * nH);
+    for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) {
+      let a = 0, w = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= nW || yy >= nH) continue;
+        const ww = (dx ? 1 : 2) * (dy ? 1 : 2); a += src[yy * nW + xx] * ww; w += ww;
+      }
+      t[y * nW + x] = a / w;
+    }
+    return t;
+  };
+  hh = blur3(hh);
+  const S = TALUS * 0.98, D = S * Math.SQRT2;              // 斜面を安息角より緩く（高すぎる所を削る）
+  for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) {
+    const i = y * nW + x; let v = hh[i];
+    if (x > 0 && hh[i - 1] + S < v) v = hh[i - 1] + S;
+    if (y > 0) {
+      if (hh[i - nW] + S < v) v = hh[i - nW] + S;
+      if (x > 0 && hh[i - nW - 1] + D < v) v = hh[i - nW - 1] + D;
+      if (x < nW - 1 && hh[i - nW + 1] + D < v) v = hh[i - nW + 1] + D;
+    }
+    hh[i] = v;
+  }
+  for (let y = nH - 1; y >= 0; y--) for (let x = nW - 1; x >= 0; x--) {
+    const i = y * nW + x; let v = hh[i];
+    if (x < nW - 1 && hh[i + 1] + S < v) v = hh[i + 1] + S;
+    if (y < nH - 1) {
+      if (hh[i + nW] + S < v) v = hh[i + nW] + S;
+      if (x < nW - 1 && hh[i + nW + 1] + D < v) v = hh[i + nW + 1] + D;
+      if (x > 0 && hh[i + nW - 1] + D < v) v = hh[i + nW - 1] + D;
+    }
+    hh[i] = v;
+  }
+  hh = blur3(blur3(hh));                                   // 斜面の角ばった筋をならす（ぼかしても斜面は急にならない）
+  const rp = parseFloat(HMAP.ripple);
+  const rip = new Float32Array(nW * nH).fill(isNaN(rp) ? 0.35 : rp);   // 風紋の強さ
+  rs = curSeed || 1;
+  return { h: hh, rip, tile: genRipples() };
+}
 async function getTerrain(nW, nH) {
+  if (HMAP) return heightmapTerrain(nW, nH);
   const key = `${CACHE_TAG}:${curSeed}:${nW}x${nH}:${TK.toFixed(4)}`;
   const hit = await cacheGet(key);
   if (hit && hit.h && hit.h.length === nW * nH && hit.tile) return hit;
@@ -1461,7 +1540,7 @@ function frame(now) {
 
 // R キーで地形を作り直す（共有の砂場では使わない）
 window.addEventListener('keydown', e => {
-  if (!SHARED && (e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+  if (!SHARED && !HMAP && (e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
     enqueue(async () => { useSeed(true); await alloc(W, H, false); needDraw = true; wake(); });
   }
 });
