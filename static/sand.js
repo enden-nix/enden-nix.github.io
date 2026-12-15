@@ -1073,13 +1073,14 @@ if (textRoot) {
 }
 
 // ===========================================================================
-// Home: 砂の底に埋まった「砂場へ」の入口
-//   画像や文字に重ならない場所にランダムに置き、砂の底面（ZF）に描く。
+// Home: 砂の底に埋まった入口（「砂場へ」「萌の記録」など。<a class="sunaba-entrance"> をいくつでも置ける）
+//   画像や文字・ほかの入口に重ならない場所にランダムに置き、砂の底面（ZF）に描く。
 //   文字が少しでも見えるまで掘られたときだけ、リンクを押せるようにする（また埋まったら押せなくなる）。
 //   ウィンドウの大きさが変わったら、変え終わってから少し待って別の場所に置き直す。
 // ===========================================================================
-const entrance = textRoot && document.getElementById('sunaba-entrance');
-let entCells = null, entOpen = false, entRect = null;
+const entrances = textRoot ? Array.from(document.querySelectorAll('a.sunaba-entrance')) : [];
+const entrance = entrances.length > 0;
+let entCells = null;                            // [{el, cells, open}]（入口ごとの、文字が描かれているセル）
 const ZF = () => 0.8 / TKR;                     // 底面の文字の高さ（砂の底のすぐ上）
 function rectsToAvoid() {
   const out = [];
@@ -1100,83 +1101,96 @@ function minTerrain(x0, y0, x1, y1) {          // その範囲の、もともと
 }
 function placeEntrance() {
   if (!entrance || !W) return;
-  entrance.style.left = '0px'; entrance.style.top = '0px';
-  const b = entrance.getBoundingClientRect(), ew = b.width, eh = b.height + 6;
-  const vw = cssW, vh = cssH, pad = 16, edge = 12, avoid = rectsToAvoid();
-  const overlap = (x, y) => {
-    let a = 0;
-    for (const r of avoid) {
-      const w = Math.min(x + ew + pad, r.right) - Math.max(x - pad, r.left), hh = Math.min(y + eh + pad, r.bottom) - Math.max(y - pad, r.top);
-      if (w > 0 && hh > 0) a += w * hh;
+  const vw = cssW, vh = cssH, pad = 16, edge = 12, gap = 24, avoid = rectsToAvoid(), placed = [];
+  for (const el of entrances) {
+    el.style.left = '0px'; el.style.top = '0px';
+    const b = el.getBoundingClientRect(), ew = b.width, eh = b.height + 6;
+    const overlap = (list, x, y) => {
+      let a = 0;
+      for (const r of list) {
+        const w = Math.min(x + ew + pad, r.right) - Math.max(x - pad, r.left), hh = Math.min(y + eh + pad, r.bottom) - Math.max(y - pad, r.top);
+        if (w > 0 && hh > 0) a += w * hh;
+      }
+      return a;
+    };
+    // 重なりにくさの順番：ほかの入口と重ならない ＞ 文字・画像と重ならない ＞ 砂が厚い所
+    let best = null, bestScore = Infinity;
+    for (let k = 0; k < 1200; k++) {
+      const x = edge + Math.random() * Math.max(0, vw - ew - 2 * edge), y = edge + Math.random() * Math.max(0, vh - eh - 2 * edge);
+      let score = overlap(placed, x, y) * 1e12 + overlap(avoid, x, y) * 1e6;
+      const lo = minTerrain(x, y, x + ew, y + eh);
+      if (lo < ZT) score += 1e5 + (ZT - lo) * 100;   // 砂が薄い所（少し掘っただけで見えてしまう所）は避ける
+      if (score < bestScore) { bestScore = score; best = [x, y]; if (score === 0) break; }
     }
-    return a;
-  };
-  let best = null, bestScore = Infinity;
-  for (let k = 0; k < 400; k++) {
-    const x = edge + Math.random() * Math.max(0, vw - ew - 2 * edge), y = edge + Math.random() * Math.max(0, vh - eh - 2 * edge);
-    let score = overlap(x, y) * 10;
-    const lo = minTerrain(x, y, x + ew, y + eh);
-    if (lo < ZT) score += 1e5 + (ZT - lo) * 100;   // 砂が薄い所（少し掘っただけで見えてしまう所）は避ける
-    if (score < bestScore) { bestScore = score; best = [x, y]; if (score === 0) break; }
+    el.style.left = Math.round(best[0]) + 'px'; el.style.top = Math.round(best[1]) + 'px';
+    el.classList.add('placed');
+    placed.push({ left: best[0] - gap, top: best[1] - gap, right: best[0] + ew + gap, bottom: best[1] + eh + gap });   // 次の入口は、ここにも重ねない
   }
-  entrance.style.left = Math.round(best[0]) + 'px'; entrance.style.top = Math.round(best[1]) + 'px';
-  entrance.classList.add('placed');
   drawEntrance();
 }
 function drawEntrance() {
   const dpr = cv.width / cssW, fc = document.createElement('canvas');
   fc.width = cv.width; fc.height = cv.height;
-  const x = fc.getContext('2d'), cs = getComputedStyle(entrance);
-  x.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * dpr}px ${cs.fontFamily}`;
-  const asc = x.measureText('あ').fontBoundingBoxAscent;
-  x.textBaseline = asc ? 'alphabetic' : 'middle';
-  x.fillStyle = cs.getPropertyValue('--ink').trim() || INK;
-  const node = entrance.firstChild, s = node.nodeValue, range = document.createRange();
-  let L = Infinity, R = -Infinity, B = -Infinity, T = Infinity;
-  for (let i = 0; i < s.length; i++) {
-    if (!s[i].trim()) continue;
-    range.setStart(node, i); range.setEnd(node, i + 1);
-    const r = range.getBoundingClientRect();
-    x.fillText(s[i], r.left * dpr, asc ? r.top * dpr + asc : (r.top + r.height / 2) * dpr);
-    L = Math.min(L, r.left); R = Math.max(R, r.right); T = Math.min(T, r.top); B = Math.max(B, r.bottom);
+  const x = fc.getContext('2d'), range = document.createRange();
+  entCells = [];
+  for (const el of entrances) {
+    const cs = getComputedStyle(el);
+    x.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * dpr}px ${cs.fontFamily}`;
+    const asc = x.measureText('あ').fontBoundingBoxAscent;
+    x.textBaseline = asc ? 'alphabetic' : 'middle';
+    x.fillStyle = cs.getPropertyValue('--ink').trim() || INK;
+    const node = el.firstChild, s = node.nodeValue;
+    let L = Infinity, R = -Infinity, B = -Infinity, T = Infinity;
+    for (let i = 0; i < s.length; i++) {
+      if (!s[i].trim()) continue;
+      range.setStart(node, i); range.setEnd(node, i + 1);
+      const r = range.getBoundingClientRect();
+      x.fillText(s[i], r.left * dpr, asc ? r.top * dpr + asc : (r.top + r.height / 2) * dpr);
+      L = Math.min(L, r.left); R = Math.max(R, r.right); T = Math.min(T, r.top); B = Math.max(B, r.bottom);
+    }
+    x.fillRect(L * dpr, (B + 1) * dpr, (R - L) * dpr, Math.max(1, dpr * 1.2));   // 下線
+    // 文字が描かれているセル（見えているかどうかを調べる場所）。ほかの入口の文字は、まだ描いていないか離れているので混ざらない
+    const px0 = Math.max(0, Math.floor(L * dpr)), py0 = Math.max(0, Math.floor(T * dpr));
+    const pw = Math.max(1, Math.min(fc.width - px0, Math.ceil((R - L + 2) * dpr))), ph = Math.max(1, Math.min(fc.height - py0, Math.ceil((B - T + 4) * dpr)));
+    const data = x.getImageData(px0, py0, pw, ph).data, cells = new Set();
+    for (let yy = 0; yy < ph; yy += 1) for (let xx = 0; xx < pw; xx += 1) {
+      if (data[(yy * pw + xx) * 4 + 3] < 100) continue;
+      const cx = Math.round((px0 + xx) / dpr / CELL - 0.5), cy = Math.round((py0 + yy) / dpr / CELL - 0.5);
+      if (cx >= 0 && cy >= 0 && cx < W && cy < H) cells.add(cy * W + cx);
+    }
+    entCells.push({ el, cells: Int32Array.from(cells), open: true });
   }
-  x.fillRect(L * dpr, (B + 1) * dpr, (R - L) * dpr, Math.max(1, dpr * 1.2));   // 下線
-  entRect = { L, T, R, B: B + 3 };
-  // 文字が描かれているセル（見えているかどうかを調べる場所）
-  const px0 = Math.max(0, Math.floor(L * dpr)), py0 = Math.max(0, Math.floor(T * dpr));
-  const pw = Math.max(1, Math.min(fc.width - px0, Math.ceil((R - L + 2) * dpr))), ph = Math.max(1, Math.min(fc.height - py0, Math.ceil((B - T + 4) * dpr)));
-  const data = x.getImageData(px0, py0, pw, ph).data, cells = new Set();
-  for (let yy = 0; yy < ph; yy += 1) for (let xx = 0; xx < pw; xx += 1) {
-    if (data[(yy * pw + xx) * 4 + 3] < 100) continue;
-    const cx = Math.round((px0 + xx) / dpr / CELL - 0.5), cy = Math.round((py0 + yy) / dpr / CELL - 0.5);
-    if (cx >= 0 && cy >= 0 && cx < W && cy < H) cells.add(cy * W + cx);
-  }
-  entCells = Int32Array.from(cells);
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, floorTex);
   resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fc);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1f(U('uZf'), ZF()); gl.uniform1f(U('uFloorOn'), 1);
-  setEntrance(false);
+  for (const e of entCells) setEntrance(e, false);
   needDraw = true; wake();
 }
-function setEntrance(open) {
-  if (open === entOpen) return;
-  entOpen = open;
-  entrance.classList.toggle('open', open);
-  entrance.tabIndex = open ? 0 : -1;
-  if (open) entrance.removeAttribute('aria-hidden'); else entrance.setAttribute('aria-hidden', 'true');
+function setEntrance(e, open) {
+  if (open === e.open) return;
+  e.open = open;
+  e.el.classList.toggle('open', open);
+  e.el.tabIndex = open ? 0 : -1;
+  if (open) e.el.removeAttribute('aria-hidden'); else e.el.setAttribute('aria-hidden', 'true');
 }
 function checkEntrance() {                      // 文字が少しでも見えていたら押せるようにする
   if (!entCells) return;
   const lim = ZF() + 0.35 / TKR;
-  for (let k = 0; k < entCells.length; k++) if (h[entCells[k]] < lim) { setEntrance(true); return; }
-  setEntrance(false);
+  for (const e of entCells) {
+    let open = false;
+    for (let k = 0; k < e.cells.length; k++) if (h[e.cells[k]] < lim) { open = true; break; }
+    setEntrance(e, open);
+  }
 }
 if (entrance) {
   let et = 0;
-  window.addEventListener('resize', () => { clearTimeout(et); setEntrance(false); et = setTimeout(() => enqueue(placeEntrance), 600); });
+  window.addEventListener('resize', () => {
+    clearTimeout(et); if (entCells) for (const e of entCells) setEntrance(e, false);
+    et = setTimeout(() => enqueue(placeEntrance), 600);
+  });
 }
 
 // ===========================================================================

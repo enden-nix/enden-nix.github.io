@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>萌の記録 | enden.moe</title>
+<meta name="description" content="enden の個人サイト。日々のメモと写真。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="static/style.css?v=f3d1e214">
+</head>
+<body class="page-moelog">
+<canvas id="sand" aria-hidden="true"></canvas>
+
+<div class="sheet">
+  <header class="site-header">
+    <a class="site-title" href="index.html">enden.moe</a>
+    <nav class="site-nav">
+<a href="index.html">Home</a>
+<a href="about.html">About</a>
+<a href="blog/index.html">Blog</a>
+<a href="gallery.html">Gallery</a>
+    </nav>
+  </header>
+
+  <!-- 本文の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする（ロゴ・メニュー・フッターは埋もれない）。
+       埋もれさせるページは cms/config.py の BURY_PAGES で決める（そうでないページは main に id が付かない） -->
+  <main>
+<h1 class="page-title">萌の記録</h1>
+<div class="gallery-grid" id="gallery-grid"><noscript><a href="gallery/moe-log/1542_duet-girl-eae6ef84.webp"><img src="gallery/moe-log/thumbs/1542_duet-girl-eae6ef84-t.webp" alt="1542_duet-girl" loading="lazy"></a><a href="gallery/moe-log/1635_moe-face-55a99dfe.webp"><img src="gallery/moe-log/thumbs/1635_moe-face-55a99dfe-t.webp" alt="1635_moe-face" loading="lazy"></a><a href="gallery/moe-log/illusta-81c64574.webp"><img src="gallery/moe-log/thumbs/illusta-81c64574-t.webp" alt="illusta" loading="lazy"></a><a href="gallery/moe-log/illustb-133e84b7.webp"><img src="gallery/moe-log/thumbs/illustb-133e84b7-t.webp" alt="illustb" loading="lazy"></a><a href="gallery/moe-log/illustc-0f638828.webp"><img src="gallery/moe-log/thumbs/illustc-0f638828-t.webp" alt="illustc" loading="lazy"></a></noscript></div>
+<p class="gallery-empty empty" id="gallery-empty" hidden>まだ画像がありません。</p>
+<div class="gallery-more" id="gallery-more"></div>
+<script type="application/json" id="gallery-data">{"moe-log": {"label": "萌の記録", "items": [{"src": "gallery/moe-log/1542_duet-girl-eae6ef84.webp", "thumb": "gallery/moe-log/thumbs/1542_duet-girl-eae6ef84-t.webp", "caption": "", "alt": "1542_duet-girl"}, {"src": "gallery/moe-log/1635_moe-face-55a99dfe.webp", "thumb": "gallery/moe-log/thumbs/1635_moe-face-55a99dfe-t.webp", "caption": "", "alt": "1635_moe-face"}, {"src": "gallery/moe-log/illusta-81c64574.webp", "thumb": "gallery/moe-log/thumbs/illusta-81c64574-t.webp", "caption": "", "alt": "illusta"}, {"src": "gallery/moe-log/illustb-133e84b7.webp", "thumb": "gallery/moe-log/thumbs/illustb-133e84b7-t.webp", "caption": "", "alt": "illustb"}, {"src": "gallery/moe-log/illustc-0f638828.webp", "thumb": "gallery/moe-log/thumbs/illustc-0f638828-t.webp", "caption": "", "alt": "illustc"}]}}</script>
+  </main>
+
+  <footer class="site-footer">&copy; 2026 enden</footer>
+</div>
+
+<script src="static/site.js?v=f3d1e214" defer></script>
+<script src="static/sand.js?v=f3d1e214" defer></script>
+</body>
+</html>

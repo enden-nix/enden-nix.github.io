@@ -104,7 +104,7 @@ function select(key) {
   grid.innerHTML = '';
   tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.set === key)));
   empty.hidden = items.length > 0;
-  if (location.hash.slice(1) !== key) history.replaceState(null, '', '#' + key);
+  if (tabs.length && location.hash.slice(1) !== key) history.replaceState(null, '', '#' + key);   // タブがあるページだけ（萌の記録にはない）
   more();
 }
 function more() {
