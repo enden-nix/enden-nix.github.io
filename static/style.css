@@ -23,13 +23,13 @@
   /* ===== 文字の 3 種類（色調整ツールでまとめて変えられます） ===== */
   /* large : タイトルロゴ・ページのタイトル・記事のタイトル・見出し */
   --large-color: #ff4512;
-  --large-size: 25pt;
+  --large-size: 24pt;
   --large-weight: 500;
   --large-line: 2.5;          /* 行間（文字の大きさの何倍か） */
   --large-spacing: 0.04em;     /* 字間 */
   /* medium: 本文・メニュー・リンク・タグ・記事番号など（large と small 以外のすべて） */
   --medium-color: #222222;
-  --medium-size: 15pt;
+  --medium-size: 12pt;
   --medium-weight: 600;
   --medium-line: 2.5;
   --medium-spacing: 0.04em;
