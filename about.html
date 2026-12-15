@@ -24,8 +24,9 @@
     </nav>
   </header>
 
-  <!-- 本文の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする（ロゴ・メニュー・フッターは埋もれない） -->
-  <main id="sand-text">
+  <!-- 本文の文字と画像は sand.js が砂の中に描き込み、砂に埋もれて見えるようにする（ロゴ・メニュー・フッターは埋もれない）。
+       埋もれさせるページは cms/config.py の BURY_PAGES で決める（そうでないページは main に id が付かない） -->
+  <main>
 <article class="page">
 <h1 class="page-title">About</h1>
 <div class="prose">
