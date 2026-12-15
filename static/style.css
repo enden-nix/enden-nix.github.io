@@ -23,13 +23,13 @@
   /* ===== 文字の 3 種類（色調整ツールでまとめて変えられます） ===== */
   /* large : タイトルロゴ・ページのタイトル・記事のタイトル・見出し */
   --large-color: #ff4512;
-  --large-size: 24pt;
+  --large-size: 25pt;
   --large-weight: 500;
   --large-line: 2.5;          /* 行間（文字の大きさの何倍か） */
   --large-spacing: 0.04em;     /* 字間 */
   /* medium: 本文・メニュー・リンク・タグ・記事番号など（large と small 以外のすべて） */
   --medium-color: #222222;
-  --medium-size: 12pt;
+  --medium-size: 15pt;
   --medium-weight: 600;
   --medium-line: 2.5;
   --medium-spacing: 0.04em;
@@ -441,11 +441,11 @@ html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土の�
    横にスクロールできるコードと表は砂に埋めず、ふつうに表示する。
    ========================================================================== */
 html.sand-text-on #sand-text,
-html.sand-text-on #sand-text *:not(pre, pre *, .table-wrap, .table-wrap *) { color: transparent; text-decoration-color: transparent; }
-html.sand-text-on #sand-text img:not(pre img, .table-wrap img) { opacity: 0; }
+html.sand-text-on #sand-text *:not(pre, pre *, .table-wrap, .table-wrap *, [data-no-bury], [data-no-bury] *) { color: transparent; text-decoration-color: transparent; }
+html.sand-text-on #sand-text img:not(pre img, .table-wrap img, [data-no-bury] img) { opacity: 0; }
 html.sand-text-on #sand-text img.sand-dom:not(pre img, .table-wrap img),
 html.sand-photo-dom #sand-text img:not(pre img, .table-wrap img) { opacity: 1; }   /* ほかのサイトの画像（バナーなど）・砂に描けなかった画像はふつうに表示 */
 html.sand-text-on #sand-text :is(code, .callout, .tags li, .tag, blockquote):not(pre *) { background: none; border-color: transparent; }
 html.sand-text-on #sand-text .gallery-tabs button { border-bottom-color: transparent; }   /* 選んでいるタブの下線は砂に描く */
 html.sand-text-on #sand-text .gallery-item { background: none; }   /* サムネイルの下地も見せない */
-html.sand-text-on #sand-text :is(pre, .table-wrap) { color: var(--medium-color); }   /* 埋めないもの（コード・表）は、ふつうの文字の色に戻す */
+html.sand-text-on #sand-text :is(pre, .table-wrap, [data-no-bury]) { color: var(--medium-color); }   /* 埋めないもの（コード・表・「← 記事一覧へ」など）は、ふつうの文字の色に戻す */

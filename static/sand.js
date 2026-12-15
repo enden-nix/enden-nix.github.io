@@ -895,7 +895,7 @@ function upload() {
 let tc = document.createElement('canvas');
 let hovered = null, photoBlocked = false, maskQueued = false, maskReady = false;
 let layout = null, layoutDirty = true, band = null;
-const NO_BURY = 'script, noscript, style, pre, .table-wrap';
+const NO_BURY = 'script, noscript, style, pre, .table-wrap, [data-no-bury]';   // 砂に埋めず、ふつうに表示するもの
 const BORDERS = [['.prose blockquote', 'left'], ['.gallery-tabs button[aria-selected="true"]', 'bottom']];   // 線として砂に描く枠
 
 function scheduleMask(relayout) {
