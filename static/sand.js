@@ -918,6 +918,9 @@ function buildLayout() {
   const imgs = [], glyphs = [], lines = [];
   for (const img of textRoot.querySelectorAll('img')) {
     if (img.closest(NO_BURY)) continue;
+    let other = false;                          // ほかのサイトの画像（リンク集のバナーなど）は砂に描けないので、ふつうに表示する
+    try { const u = new URL(img.currentSrc || img.src, location.href); other = u.protocol !== 'data:' && u.protocol !== 'blob:' && u.origin !== location.origin; } catch (_) {}
+    if (other) { img.classList.add('sand-dom'); continue; }
     const r = img.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     imgs.push({ img, top: r.top + sy, bottom: r.bottom + sy });
