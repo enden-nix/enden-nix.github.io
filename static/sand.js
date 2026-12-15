@@ -1217,14 +1217,24 @@ function pushPt(p, e) {
 //   マウス・ペン : pointer イベント。リンクやボタンなど、押して使う物の上から始めたときは掘らない
 //   タッチ       : 砂の上（canvas）なら pointer イベント。文字などの上ならスクロールを止めずに touch イベントで掘る
 const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img, [data-no-dig]';
-function startStroke(id, e) {
+// 指 2 本以上の操作（2 本指タップ・ピンチなど）では掘らない
+//   指で掘るのは、触ってから TOUCH_HOLD ミリ秒たってから。その間に 2 本目の指が来たら取りやめる。
+//   指が 2 本以上になったら、全部の指を離すまで指では掘らない（掘りかけの線もそこで終わる）
+const TOUCH_HOLD = 80;
+let multiTouch = false;
+function cancelTouchStrokes() {
+  for (const [id, p] of ptrs) if (p.touch) { if (p.hold) ptrs.delete(id); else p.up = true; }
+}
+function startStroke(id, e, touch) {
   if (!h) return;
+  if (touch && multiTouch) return;
   const sel = window.getSelection && window.getSelection();   // 文字の選択が残っていたら消す
   if (sel && sel.rangeCount) sel.removeAllRanges();
   const old = ptrs.get(id);
   if (old) { ptrs.delete(id); ptrs.set(Symbol(), old); }   // 前の線がまだ処理されていなければ、別の名前で残す
-  const p = { lx: null, ly: null, ref: 0, q: [], up: false };
+  const p = { lx: null, ly: null, ref: 0, q: [], up: false, touch: !!touch, hold: !!touch && !SHARED };
   ptrs.set(id, p); pushPt(p, e); wake();
+  if (p.hold) setTimeout(() => { if (ptrs.get(id) === p) { p.hold = false; wake(); } }, TOUCH_HOLD);
 }
 function moveStroke(id, e, list) {
   const p = ptrs.get(id); if (!p || p.up) return;
@@ -1238,20 +1248,22 @@ document.addEventListener('pointerdown', e => {
   if (e.button > 0) return;
   if (!onSand && (e.pointerType === 'touch' || (e.target.closest && e.target.closest(NO_DIG)))) return;
   if (onSand) { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
-  startStroke(e.pointerId, e);
+  startStroke(e.pointerId, e, e.pointerType === 'touch');
 });
 window.addEventListener('pointermove', e => moveStroke(e.pointerId, e, e.getCoalescedEvents ? e.getCoalescedEvents() : null));
 window.addEventListener('pointerup', e => endStroke(e.pointerId));
 window.addEventListener('pointercancel', e => endStroke(e.pointerId));
 document.addEventListener('touchstart', e => {
   if (SHARED) return;
+  if (e.touches.length >= 2) { multiTouch = true; cancelTouchStrokes(); return; }   // 2 本目の指：掘るのをやめる
+  if (multiTouch) return;
   for (const t of e.changedTouches) {
     if (t.target === cv || (t.target.closest && t.target.closest(NO_DIG))) continue;
-    startStroke('t' + t.identifier, t);
+    startStroke('t' + t.identifier, t, true);
   }
 }, { passive: true });
 document.addEventListener('touchmove', e => { if (SHARED) return; for (const t of e.changedTouches) moveStroke('t' + t.identifier, t); }, { passive: true });
-const touchEnd = e => { for (const t of e.changedTouches) endStroke('t' + t.identifier); };
+const touchEnd = e => { for (const t of e.changedTouches) endStroke('t' + t.identifier); if (!e.touches.length) multiTouch = false; };
 document.addEventListener('touchend', touchEnd, { passive: true });
 document.addEventListener('touchcancel', touchEnd, { passive: true });
 cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -1266,6 +1278,7 @@ function processInput() {
   const depthBase = r * BRUSH_DEPTH / TKR;
   const sp = Math.max(0.5, r * 0.3);
   for (const [id, p] of ptrs) {
+    if (p.hold) continue;               // 指で触った直後は、2 本目の指が来ないか少し待つ
     const q = p.q;
     for (let k = 0; k < q.length; k += 3) {
       const x = q[k], y = q[k + 1], dep = depthBase * q[k + 2];
