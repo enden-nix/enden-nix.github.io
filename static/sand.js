@@ -1047,7 +1047,7 @@ function onScroll() {
 }
 
 if (textRoot) {
-  for (const a of textRoot.querySelectorAll('a')) a.draggable = false;
+  for (const a of textRoot.querySelectorAll('a, img')) a.draggable = false;   // なぞったときに画像やリンクを引きずらない（砂を掘る）
   textRoot.addEventListener('pointerover', e => {            // マウスを乗せたリンクに下線
     const a = e.target.closest && e.target.closest('a');
     if (a !== hovered) { hovered = a && textRoot.contains(a) ? a : null; scheduleMask(false); }
@@ -1216,7 +1216,7 @@ function pushPt(p, e) {
 // ページのどこでなぞっても、その下の砂を掘る（文字の上でも、スクロール中でも）
 //   マウス・ペン : pointer イベント。リンクやボタンなど、押して使う物の上から始めたときは掘らない
 //   タッチ       : 砂の上（canvas）なら pointer イベント。文字などの上ならスクロールを止めずに touch イベントで掘る
-const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img, [data-no-dig]';
+const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img:not(.post img, .home-photo img), [data-no-dig]';
 // 指 2 本以上の操作（2 本指タップ・ピンチなど）では掘らない
 //   指で掘るのは、触ってから TOUCH_HOLD ミリ秒たってから。その間に 2 本目の指が来たら取りやめる。
 //   指が 2 本以上になったら、全部の指を離すまで指では掘らない（掘りかけの線もそこで終わる）
@@ -1267,6 +1267,18 @@ const touchEnd = e => { for (const t of e.changedTouches) endStroke('t' + t.iden
 document.addEventListener('touchend', touchEnd, { passive: true });
 document.addEventListener('touchcancel', touchEnd, { passive: true });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+// 埋もれた画像（Home の画像・ブログの画像）は、右クリック・長押しで保存などのメニューを出せる
+//   Home の画像は枠の中の絵がある所だけ（余白の砂の上ではメニューを出さない）。
+//   指を置いたところはほかの場所と同じように掘れて、長押しでメニューが出たらそこで掘るのをやめる
+document.addEventListener('contextmenu', e => {
+  const img = e.target;
+  if (!textRoot || img.tagName !== 'IMG' || !textRoot.contains(img)) return;
+  if (img.closest('.home-photo') && img.naturalWidth) {
+    const r = imageRect(img);
+    if (e.clientX < r.x || e.clientX > r.x + r.w || e.clientY < r.y || e.clientY > r.y + r.h) { e.preventDefault(); return; }
+  }
+  cancelTouchStrokes();
+});
 
 function hNear(x, y) {
   const ix = Math.min(W - 1, Math.max(0, Math.round(x))), iy = Math.min(H - 1, Math.max(0, Math.round(y)));

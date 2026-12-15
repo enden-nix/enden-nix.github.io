@@ -108,6 +108,7 @@ html.sand-ready #sand { opacity: 1; }
 html.sand-text-on .home-stage, html.sand-text-on .home-stage * { color: transparent; }
 html.sand-text-on .home-photo img { opacity: 0; }
 html.sand-photo-dom .home-photo img { opacity: 1; }   /* 画像を砂に描けなかったとき */
+.home-photo img { pointer-events: auto; touch-action: none; cursor: crosshair; -webkit-user-drag: none; -webkit-touch-callout: default; }   /* 右クリック・長押しで保存できるように（なぞると砂を掘る） */
 
 .home-body { flex: 0 0 auto; }
 .home-body h2 { margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
@@ -230,7 +231,8 @@ details.callout[open] > summary { margin-bottom: 0; }
 
 /* 画像（1 枚なら figure、連続していればグリッド） */
 .prose figure { margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
-.prose figure img { display: block; cursor: zoom-in; }
+.prose figure img { display: block; margin-inline: auto; cursor: zoom-in; }   /* 中央揃え。元の大きさより大きくはしない（狭いときは横幅に合わせる） */
+.post .prose figure img { cursor: inherit; -webkit-user-drag: none; -webkit-touch-callout: default; }   /* ブログ記事の画像はクリックで拡大しない（右クリック・長押しで保存はできる） */
 .prose figcaption { margin-top: 0; text-align: center; }
 .image-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
 .image-grid figure { margin: 0; }
@@ -272,7 +274,7 @@ details.callout[open] > summary { margin-bottom: 0; }
 .lightbox.loading .lightbox-loading { display: block; }
 .lightbox.loading figure { visibility: hidden; }
 .lightbox figure { margin: 0; display: flex; flex-direction: column; align-items: center; max-width: 100%; }
-.lightbox img { max-width: 100%; max-height: 84vh; object-fit: contain; }
+.lightbox img { max-width: 100%; max-height: 84vh; object-fit: contain; -webkit-user-select: auto; user-select: auto; -webkit-touch-callout: default; }   /* 右クリック・長押しで保存できる */
 .lightbox-caption { color: #f1ece8; margin: 12px 0 0; text-align: center; }
 .lightbox-close, .lightbox-prev, .lightbox-next {
   position: absolute; background: none; border: 0; color: #fff; line-height: 1; cursor: pointer; padding: 8px 12px;

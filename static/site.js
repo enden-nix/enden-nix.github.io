@@ -52,8 +52,8 @@ function open(items, index) {
 }
 function close() { box.hidden = true; document.body.classList.remove('no-scroll'); }
 
-// 記事の中の画像（クリックで拡大）
-const figures = Array.from(document.querySelectorAll('.prose figure img'));
+// About などの画像（クリックで拡大）
+const figures = Array.from(document.querySelectorAll('.prose figure img')).filter(img => !img.closest('.post'));   // ブログ記事の画像は拡大しない
 const figItems = figures.map(img => {
   const cap = img.closest('figure').querySelector('figcaption');
   return { src: img.currentSrc || img.src, caption: cap ? cap.textContent : '', alt: img.alt };
