@@ -3,6 +3,22 @@
    背景は sand.js が描く砂（<canvas id="sand">）。
    文字の色・大きさ・太さ・行間・字間は、:root の large / medium / small の変数でまとめて変えられます。
    ========================================================================== */
+/* 半角の英数字・記号（ASCII）だけは EB Garamond。ほかの文字の太さより一段細い太さを使う
+   （例：600 の所は 500）。EB Garamond は 400 がいちばん細いので、400 の所は 400 のまま。
+   フォントは static/fonts に入れてある（SIL Open Font License。EB-Garamond-OFL.txt） */
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("fonts/eb-garamond-latin-400-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("fonts/eb-garamond-latin-400-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("fonts/eb-garamond-latin-500-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("fonts/eb-garamond-latin-600-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 800; font-display: swap;
+  src: url("fonts/eb-garamond-latin-700-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+@font-face { font-family: "EB Garamond ASCII"; font-style: normal; font-weight: 900; font-display: swap;
+  src: url("fonts/eb-garamond-latin-800-normal.woff2") format("woff2"); unicode-range: U+0020-007E; }
+
 :root {
   /* ===== 文字の 3 種類（色調整ツールでまとめて変えられます） ===== */
   /* large : タイトルロゴ・ページのタイトル・記事のタイトル・見出し */
@@ -46,7 +62,7 @@
   --code-bg: rgba(0, 0, 0, 0.07);
   --ink-soft: color-mix(in srgb, var(--ink) 12%, transparent);   /* タグの背景（アクセントから自動） */
   --mark: color-mix(in srgb, var(--ink) 20%, transparent);       /* ハイライト（アクセントから自動） */
-  --serif: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;   /* すべての文字 */
+  --serif: "EB Garamond ASCII", "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;   /* 半角英数字は EB Garamond、ほかは しっぽり明朝 */
   --mono: var(--serif);                /* コードも同じ書体 */
 }
 
