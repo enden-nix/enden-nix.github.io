@@ -61,6 +61,16 @@ const figItems = figures.map(img => {
 figures.forEach((img, i) => img.addEventListener('click', () => open(figItems, i)));
 
 // ===========================================================================
+// メールアドレス（迷惑メールよけに、ページには逆さにして base64 にした形でだけ載せてある）
+// ===========================================================================
+for (const a of document.querySelectorAll('a.mail-link[data-m]')) {
+  try {
+    const m = atob(a.dataset.m).split('').reverse().join('');
+    a.href = 'mailto:' + m; a.textContent = m;
+  } catch (e) { /* 読めなければそのまま */ }
+}
+
+// ===========================================================================
 // コピーボタン（```html copy と書いたコードブロック）
 // ===========================================================================
 function copyText(text) {
