@@ -198,6 +198,17 @@ html.sand-photo-dom .home-photo img { opacity: 1; }   /* 画像を砂に描け�
 .prose code { font-family: var(--mono); background: var(--code-bg); padding: .15em .4em; border-radius: 3px; }
 .prose pre { -webkit-user-select: text; user-select: text; background: rgba(0, 0, 0, .07); padding: 16px 18px; border-radius: 4px; overflow-x: auto; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
 .prose pre code { background: none; padding: 0; }
+/* コピーボタン付きのコードブロック（```html copy と書く）：濃いグレーに白い文字、右上にコピーボタン */
+.code-copy { position: relative; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
+.prose .code-copy pre { margin: 0; background: #2e2e2e; color: #fff; padding: 16px 10em 16px 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose .code-copy :is(pre, code) { color: #fff; line-height: 1.7; }
+.copy-btn {
+  position: absolute; top: 10px; right: 10px;
+  font: inherit; font-size: .85em; color: #fff; background: rgba(255, 255, 255, .1);
+  border: 1px solid rgba(255, 255, 255, .55); border-radius: 4px; padding: 3px 12px; cursor: pointer;
+}
+.copy-btn:hover { background: rgba(255, 255, 255, .22); }
+@media (max-width: 640px) { .prose .code-copy pre { padding: 50px 14px 14px; } }   /* 狭い画面ではボタンの下からコードを書く */
 .prose hr { border: 0; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }   /* 線は出さず、間をあけるだけ */
 .prose mark { background: var(--mark); color: inherit; padding: 0 .15em; border-radius: 2px; }
 .table-wrap { overflow-x: auto; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
@@ -451,3 +462,4 @@ html.sand-text-on #sand-text :is(code, .callout, .tags li, .tag, blockquote):not
 html.sand-text-on #sand-text .gallery-tabs button { border-bottom-color: transparent; }   /* 選んでいるタブの下線は砂に描く */
 html.sand-text-on #sand-text .gallery-item { background: none; }   /* サムネイルの下地も見せない */
 html.sand-text-on #sand-text :is(pre, .table-wrap, [data-no-bury]) { color: var(--medium-color); }   /* 埋めないもの（コード・表・「← 記事一覧へ」など）は、ふつうの文字の色に戻す */
+html.sand-text-on #sand-text .code-copy :is(pre, code, .copy-btn) { color: #fff; }   /* コピーボタン付きのコードは白い文字のまま */

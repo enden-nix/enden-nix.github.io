@@ -61,6 +61,31 @@ const figItems = figures.map(img => {
 figures.forEach((img, i) => img.addEventListener('click', () => open(figItems, i)));
 
 // ===========================================================================
+// コピーボタン（```html copy と書いたコードブロック）
+// ===========================================================================
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  return new Promise((ok, ng) => {                 // 古いブラウザ・http のとき
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    try { document.execCommand('copy') ? ok() : ng(); } catch (e) { ng(e); }
+    t.remove();
+  });
+}
+for (const box of document.querySelectorAll('.code-copy')) {
+  const code = box.querySelector('pre'); if (!code) continue;
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'copy-btn'; btn.textContent = 'コピー';
+  let timer = 0;
+  btn.addEventListener('click', () => {
+    copyText(code.textContent).then(() => { btn.textContent = 'コピーしました'; }, () => { btn.textContent = 'コピーできませんでした'; })
+      .then(() => { clearTimeout(timer); timer = setTimeout(() => { btn.textContent = 'コピー'; }, 1800); });
+  });
+  box.appendChild(btn);
+}
+
+// ===========================================================================
 // ギャラリー
 // ===========================================================================
 const dataEl = document.getElementById('gallery-data');
