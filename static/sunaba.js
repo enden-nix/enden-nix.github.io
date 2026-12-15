@@ -35,12 +35,23 @@ const remote = new Map();   // id → {r, last:[x,y], q:[...], ended}
 // 保存されている線。新しい形（v: 2）は [id, 半径, 時刻（秒）, 種類, x,y,...]、古い形は [id, 半径, 時刻（分）, x,y,...]（掘るだけ）
 function applyAll(strokes, v) {
   for (const s of strokes) {
-    if (v === 2) api.carve(s[1], s.slice(4), s[2], s[3]);
+    if (v >= 2) api.carve(s[1], s.slice(4), s[2], s[3]);
     else api.carve(s[1], s.slice(3), s[2] * 60, 0);
   }
 }
+// サーバーでまとめた表（gzip のバイナリ）。init の直前に届く
+let pendingSnap = null;
+async function applySnap(buf) {
+  try {
+    const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const raw = await new Response(ds).arrayBuffer();
+    const n = raw.byteLength / 9;
+    api.applySnapshot(new Int32Array(raw, 0, n), new Int32Array(raw, n * 4, n), new Uint8Array(raw, n * 8, n));
+  } catch (err) { console.error(err); }
+}
 function onMessage(m) {
   if (m.t === 'init') {
+    const snap = m.snap ? pendingSnap : null; pendingSnap = null;
     clearOthers();
     remote.clear();
     sandReady.then(async () => {
@@ -48,14 +59,15 @@ function onMessage(m) {
       if (!started) {
         setStatus('砂場を作っています（最初の 1 回は少し時間がかかります）');
         await api.start(m.seed);
+        if (snap) await applySnap(snap);
         applyAll(m.strokes, m.v); api.flush && api.flush();
         ready();
-      } else { api.flatten(); applyAll(m.strokes, m.v); }
+      } else { api.flatten(); if (snap) await applySnap(snap); applyAll(m.strokes, m.v); }
       setStatus('');
     });
   } else if (m.t === 'b') {
     const T = m.Ts !== undefined ? m.Ts : m.T * 60, k = m.k || 0;
-    remote.set(m.id, { r: m.r, T, k, last: m.p.slice(0, 2), q: [], ended: false });
+    remote.set(m.id, { r: m.r, T, k, last: m.p.slice(0, 2), q: [], ended: false, dot: !started ? m.p.slice(0, 2) : null });
     if (started) api.carve(m.r, m.p, T, k);
   } else if (m.t === 'p') {
     const st = remote.get(m.id); if (st) st.q.push(...m.p);
@@ -73,6 +85,7 @@ let lastT = performance.now();
 function tick(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   if (started) for (const [id, st] of remote) {
+    if (st.dot) { api.carve(st.r, st.dot, st.T, st.k); st.dot = null; }   // 準備中に届いた線の描き始め
     const n = st.q.length / 2;
     if (n) {
       const take = Math.min(n, Math.max(1, Math.ceil(n * dt / 0.05)));
@@ -92,7 +105,11 @@ function connect() {
   setStatus('つないでいます…');
   try { ws = new WebSocket(WS_URL); } catch (_) { return later(); }
   ws.onopen = () => { open = true; retry = 0; };
-  ws.onmessage = e => { try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') { pendingSnap = e.data; return; }
+    try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); }
+  };
   ws.onclose = () => { open = false; later(); };
   ws.onerror = () => {};
 }
@@ -161,12 +178,13 @@ map.addEventListener('pointerdown', e => { e.preventDefault(); map.setPointerCap
 map.addEventListener('pointermove', e => { if (e.buttons) mapJump(e); });
 
 // ---- ほかの人のブラシの位置（全体図にオレンジの点で出す） ---------------------------------
-//   自分のブラシの位置（砂場の上の px）を、動いたときだけ 0.15 秒に 1 回まで送る。保存はされず、今いる人に届くだけ
+//   自分のブラシの位置（砂場の上の px）を、動いたときだけ 0.5 秒に 1 回まで送る。保存はされず、今いる人に届くだけ
 let lastPtr = null, cTimer = 0, cLast = 0, cPending = null;
 function sendCursor(cx, cy) {
   const w = api.world ? api.world() : { w: 5120, h: 2880 };
   cPending = { t: 'c', x: Math.round(Math.max(0, Math.min(w.w, cx + view.x))), y: Math.round(Math.max(0, Math.min(w.h, cy + view.y))) };
-  const wait = 150 - (Date.now() - cLast);
+  if (document.hidden) return;                               // 見ていないタブからは送らない
+  const wait = 500 - (Date.now() - cLast);
   if (wait <= 0) flushCursor(); else if (!cTimer) cTimer = setTimeout(flushCursor, wait);
 }
 function flushCursor() { cTimer = 0; if (!cPending) return; cLast = Date.now(); send(cPending); cPending = null; }
@@ -176,6 +194,9 @@ cv.addEventListener('pointermove', e => {
   sendCursor(e.clientX, e.clientY);
 });
 cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { lastPtr = null; clearTimeout(cTimer); cTimer = 0; cPending = null; send({ t: 'c', off: 1 }); } });
+document.addEventListener('visibilitychange', () => {        // タブを隠したら、ほかの人の全体図から自分の点を消す
+  if (document.hidden) { clearTimeout(cTimer); cTimer = 0; cPending = null; send({ t: 'c', off: 1 }); }
+});
 const others = new Map();   // 接続番号 → { el, t }
 function showOther(m) {
   let o = others.get(m.id);

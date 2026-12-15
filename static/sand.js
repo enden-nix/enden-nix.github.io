@@ -1411,6 +1411,22 @@ api.carve = (r8, pts, T, kind, cont) => {    // pts: [x,y,x,y,...] を順につ�
 };
 api.mode = api.mode || 'dig';                 // 'dig'（掘る）か 'fill'（盛り土）。砂場のページの UI から変える
 api.flatten = () => { if (!dugT) return; dugT.fill(NEVER); fillT.fill(NEVER); dugR.fill(0); resetSurface(); };
+// サーバーでまとめた表（マスごとの最後に掘った時刻・半径×8・最後に埋めた時刻）を重ねる（線を 1 本ずつ掘ったのと同じ結果になる）
+api.applySnapshot = (dug, fill, r8) => {
+  if (!dugT || dug.length !== W * H) return false;
+  const NONE = -2147483648;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    let hit = false;
+    const d = dug[i];
+    if (d !== NONE) { const r = r8[i] / 8; if (d > dugT[i] || (d === dugT[i] && r > dugR[i])) { dugT[i] = d; dugR[i] = r; } hit = true; }
+    const f = fill[i];
+    if (f !== NONE) { if (f > fillT[i]) fillT[i] = f; hit = true; }
+    if (hit) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 >= 0) { markDirty(x0, y0, x1, y1); wake(); }
+  return true;
+};
 api.setTime = serverNow => { timeOffset = serverNow - Date.now(); checkTick(); };   // サーバーの時計に合わせる
 api.nowMin = nowMin;
 api.flush = () => sharedFlush();
