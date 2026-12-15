@@ -417,6 +417,10 @@ html.sunaba-page {
 }
 html.sunaba-page .sunaba-brush, html.sunaba-page .sunaba-status { color: var(--sunaba-ui); }
 .sunaba-map { border-color: color-mix(in srgb, var(--sunaba-ui) 50%, transparent); }
+/* 描画専用ページ（sunaba-render.html）：左上に砂絵、その下に状態の文字 */
+.page-sunaba-render { margin: 0; background: var(--sunaba-bg); }
+.page-sunaba-render #render { display: block; }
+.render-status { margin: 0; padding: 6px 12px; font: 13px/1.6 ui-monospace, Menlo, monospace; color: var(--sunaba-ui); }
 /* 読み込み中の画面（砂場ができたら消える） */
 .sunaba-loading {
   position: fixed; inset: 0; z-index: 10; background: var(--sunaba-bg);

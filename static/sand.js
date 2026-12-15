@@ -325,7 +325,11 @@ const SW = WORLD_W / S_CELL, SH = WORLD_H / S_CELL;   // セル数（1280 × 720
 const DEPTH_MAX = 22;              // 砂の層の厚さ（地形のいちばん低い所での厚さ）。これより深くは掘れない
 if (SHARED) { VIEW_SCALE = 1; CELL = S_CELL; TKR = CELL / REF_CELL; TK = TKR / DUNE_SCALE; }
 
-const gl = cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
+// 描画専用ページ（<canvas id="sand" data-shared data-render>）: WebGL は使わず、砂の見た目を CPU で計算して 2D キャンバスに描く
+//   （sandShared.render を呼ぶ。WebGL が使えないブラウザでも同じ見た目になる）。WebGL の命令はすべて何もしない
+const RENDER = SHARED && cv.hasAttribute('data-render');
+const NOGL = new Proxy({}, { get: () => () => true });
+const gl = RENDER ? NOGL : cv.getContext('webgl2', {antialias:false, depth:false, stencil:false, alpha:false, powerPreference:'low-power'});
 if (!gl) return;
 
 // ===========================================================================
@@ -829,13 +833,17 @@ function cssRgb(cs, name, def) {
   const m = /^#([0-9a-f]{6})$/i.exec(colorProbe.fillStyle);
   return m ? [0, 2, 4].map(i => parseInt(m[1].substr(i, 2), 16) / 255) : def;
 }
-function readLook() {
+function lookValues() {
   const cs = getComputedStyle(docEl);
-  gl.uniform1f(U('uAlb'), cssNum(cs, '--sand-light', 0.86));
-  gl.uniform1f(U('uAmb'), cssNum(cs, '--sand-ambient', 0.52));
-  gl.uniform1f(U('uSun'), cssNum(cs, '--sand-sun', 0.86));
-  const t = cssRgb(cs, '--sand-tint', [1, 1, 1]);
-  gl.uniform3f(U('uTint'), t[0], t[1], t[2]);
+  return { alb: cssNum(cs, '--sand-light', 0.86), amb: cssNum(cs, '--sand-ambient', 0.52), sun: cssNum(cs, '--sand-sun', 0.86),
+           tint: cssRgb(cs, '--sand-tint', [1, 1, 1]) };
+}
+function readLook() {
+  const v = lookValues();
+  gl.uniform1f(U('uAlb'), v.alb);
+  gl.uniform1f(U('uAmb'), v.amb);
+  gl.uniform1f(U('uSun'), v.sun);
+  gl.uniform3f(U('uTint'), v.tint[0], v.tint[1], v.tint[2]);
 }
 readLook();
 window.sandRefresh = () => { readLook(); needDraw = true; wake(); if (maskReady) scheduleMask(); };
@@ -857,7 +865,9 @@ const textTex = makeTex(1, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const floorTex = makeTex(3, gl.LINEAR, gl.CLAMP_TO_EDGE);
 const tex = makeTex(0, gl.NEAREST, gl.CLAMP_TO_EDGE);
 
+let ripTile = null;                  // 風紋タイル（CPU で描くとき用）
 function uploadRipples(tile) {
+  ripTile = tile;
   gl.activeTexture(gl.TEXTURE2);
   gl.bindTexture(gl.TEXTURE_2D, ripTex);
   resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -1468,7 +1478,7 @@ function checkTick() {
   tickMin = t;
   if (gx0 <= gx1) { dx0 = gx0; dy0 = gy0; dx1 = gx1; dy1 = gy1; wake(); }
 }
-if (SHARED) setInterval(checkTick, 15000);
+if (SHARED && !RENDER) setInterval(checkTick, 15000);   // 描画専用ページでは時間を止める（描き終わった時点の見た目のまま）
 // 半径 r8/8 のブラシで (ax,ay)→(bx,by) をなぞる（座標は 8 倍の整数、T は時刻（秒）、kind 0: 掘る 1: 盛り土）
 //   どちらも「そのマスで最後に掘った時刻・最後に盛り土した時刻」を新しいほうに更新するだけ（順番によらず同じ結果になる）
 function carveSeg(r8, ax8, ay8, bx8, by8, T, kind) {
@@ -1623,6 +1633,100 @@ if (SHARED) {
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', up);
 }
+// ---- CPU で描く（描画専用ページ用）---------------------------------------------
+//   上のシェーダー（FS）と同じ計算を 1 画素ずつ行う。砂の底の文字・埋もれる文字は砂場にはないので省く
+const pcgOut = new Uint32Array(2);
+function pcg2d(x, y) {
+  x = (Math.imul(x, 1664525) + 1013904223) >>> 0; y = (Math.imul(y, 1664525) + 1013904223) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0; y = (y ^ (y >>> 16)) >>> 0;
+  x = (x + Math.imul(y, 1664525)) >>> 0; y = (y + Math.imul(x, 1664525)) >>> 0;
+  pcgOut[0] = x ^ (x >>> 16); pcgOut[1] = y ^ (y >>> 16);
+}
+const INV32 = 1 / 4294967295;
+function rndX(px, py) { pcg2d(Math.floor(px) | 0, Math.floor(py) | 0); return pcgOut[0] * INV32; }
+function vnoiseC(px, py) {
+  const ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = rndX(ix, iy), b = rndX(ix + 1, iy), c = rndX(ix, iy + 1), d = rndX(ix + 1, iy + 1);
+  return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+}
+const sOut = new Float64Array(3);
+function sampleH(gx, gy) {               // 高さ・影・風紋の強さを、セルの間で直線補間して読む
+  gx = gx < 0 ? 0 : gx > W - 1 ? W - 1 : gx; gy = gy < 0 ? 0 : gy > H - 1 ? H - 1 : gy;
+  const fx = Math.floor(gx), fy = Math.floor(gy), tx = gx - fx, ty = gy - fy;
+  const jx = Math.min(fx + 1, W - 1), jy = Math.min(fy + 1, H - 1);
+  const a = 3 * (fy * W + fx), b = 3 * (fy * W + jx), c = 3 * (jy * W + fx), d = 3 * (jy * W + jx);
+  for (let k = 0; k < 3; k++) {
+    const ab = buf[a + k] + (buf[b + k] - buf[a + k]) * tx, cd = buf[c + k] + (buf[d + k] - buf[c + k]) * tx;
+    sOut[k] = ab + (cd - ab) * ty;
+  }
+}
+function heightAtG(gx, gy) { sampleH(gx, gy); return sOut[0]; }
+function ripC(qx, qy) {                   // 風紋タイル（くり返し・直線補間）
+  const tx = qx - 0.5, ty = qy - 0.5, x0 = Math.floor(tx), y0 = Math.floor(ty), fx = tx - x0, fy = ty - y0;
+  const xa = ((x0 % RIP_N) + RIP_N) % RIP_N, ya = ((y0 % RIP_N) + RIP_N) % RIP_N, xb = (xa + 1) % RIP_N, yb = (ya + 1) % RIP_N;
+  const t = ripTile;
+  const a = t[ya * RIP_N + xa], b = t[ya * RIP_N + xb], c = t[yb * RIP_N + xa], d = t[yb * RIP_N + xb];
+  const ab = a + (b - a) * fx, cd = c + (d - c) * fx;
+  return (ab + (cd - ab) * fy) / 255 * 2 - 1;
+}
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 砂場の (x0, y0) から幅 w・高さ h（CSS px）を、ctx（2D キャンバス、dpr 倍の画素数）に描く
+api.render = async (ctx, x0, y0, w, hh, dpr, onProgress) => {
+  if (!buf || !ripTile) throw new Error('sand not started');
+  sharedFlush();
+  if (cx0 <= cx1) { const ext = Math.ceil(hMax / KD) + 2; computeShadow(Math.max(0, cx0), Math.max(0, cy0), Math.min(W - 1, cx1 + ext), Math.min(H - 1, cy1 + ext)); clearChanged(); }
+  const look = lookValues(), tint = look.tint;
+  const PW = Math.round(w * dpr), PH = Math.round(hh * dpr);
+  const scale = 1 / (CELL * dpr), offX = x0 / CELL, offY = y0 / CELL;
+  const view = VIEW_SCALE, ripScale = 3 * VIEW_SCALE * RIPPLE_SCALE, ripAmp = 0.4 * RIPPLE_SCALE / TKR, Hs = 1 / TK;
+  const rdx = WUX, rdy = WUY, pdx = -WUY, pdy = WUX;
+  const img = ctx.createImageData(PW, PH), out = img.data;
+  let tYield = performance.now();
+  for (let row = 0; row < PH; row++) {
+    for (let col = 0; col < PW; col++) {
+      const px = col + 0.5, py = row + 0.5;
+      const cpx = px / dpr + x0, cpy = py / dpr + y0;
+      const gx = px * scale - 0.5 + offX, gy = py * scale - 0.5 + offY;
+      sampleH(gx, gy); const ch = sOut[0], cy = sOut[1], cz = sOut[2];
+      const hl = heightAtG(gx - 1.4, gy), hr = heightAtG(gx + 1.4, gy), hu = heightAtG(gx, gy - 1.4), hd = heightAtG(gx, gy + 1.4);
+      let grx = (hr - hl) / 2.8, gry = (hd - hu) / 2.8;
+      const lap = hl + hr + hu + hd - 4 * ch;
+      const csx = cpx / view, csy = cpy / view;
+      const wqx = cpx + (vnoiseC(csx * 0.004, csy * 0.004) - 0.5) * 40 * view;
+      const wqy = cpy + (vnoiseC(csx * 0.004 + 17, csy * 0.004 + 17) - 0.5) * 40 * view;
+      const qx = (wqx * rdx + wqy * rdy) / ripScale, qy = (wqx * pdx + wqy * pdy) / ripScale;
+      const ra = ripC(qx + 0.5, qy) - ripC(qx - 0.5, qy), rb = ripC(qx, qy + 0.5) - ripC(qx, qy - 0.5);
+      const rm = ripAmp * cz;
+      grx += rm * (ra * rdx + rb * pdx) / ripScale * CELL; gry += rm * (ra * rdy + rb * pdy) / ripScale * CELL;
+      pcg2d(Math.floor(cpx) | 0, Math.floor(cpy) | 0); const rx = pcgOut[0] * INV32, ry = pcgOut[1] * INV32;
+      const r2x = rndX(cpx + 4099, cpy + 7919);
+      const clump = vnoiseC(cpx * 0.35, cpy * 0.35);
+      const cover = sstep(0.1 * Hs, 0.9 * Hs, ch) < r2x ? 0 : 1;
+      let nx = -grx + (rx - 0.5) * 0.22 * cover, ny = -gry + (ry - 0.5) * 0.22 * cover, nz = 1;
+      const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+      const ndl = nx * L[0] + ny * L[1] + nz * L[2], diff = ndl > 0 ? ndl : 0;
+      const shadow = 1 - 0.85 * sstep(0.03 * Hs, 1 * Hs, cy);
+      let alb = look.alb + 0.06 * (clump - 0.5) + 0.12 * rx * rx * rx * rx;
+      if (ry > 0.975) alb += 0.08;
+      alb = (look.alb - 0.08) + (alb - (look.alb - 0.08)) * cover;
+      const lit = alb * (look.amb + look.sun * diff * shadow);
+      const lk = 1 - Math.min(0.3, Math.max(-0.08, lap * 0.12));
+      const rz = -L[2] + 2 * ndl * nz;                  // reflect(-L, n).z
+      const spec = Math.pow(rz > 0 ? rz : 0, 30) * (rx >= 0.94 ? 1 : 0) * shadow * 0.15 * cover;
+      const o = 4 * (row * PW + col);
+      for (let k = 0; k < 3; k++) { const v = tint[k] * lit * lk + spec; out[o + k] = Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 255); }
+      out[o + 3] = 255;
+    }
+    if (performance.now() - tYield > 100) {             // ときどき画面に返す（固まらないように）
+      if (onProgress) onProgress((row + 1) / PH);
+      await new Promise(r => setTimeout(r, 0)); tYield = performance.now();
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  if (onProgress) onProgress(1);
+};
 api.digest = () => {                // 確認用：掘った跡と砂の形の要約（全員の画面で同じになるはず）
   if (!dugT) return ''; sharedFlush(); let s1 = 0, s2 = 0;
   for (let i = 0; i < dugT.length; i++) { if (dugT[i] > NEVER) s1 += dugT[i] % 1000 * (i % 997 + 1); if (fillT[i] > NEVER) s1 += fillT[i] % 1000 * (i % 983 + 1); s2 += h[i] * (i % 991 + 1); }
