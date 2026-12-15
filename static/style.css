@@ -434,3 +434,17 @@ html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土の�
 .page-sandart { overflow: hidden; overscroll-behavior: none; }
 .sandart-bar { position: fixed; top: 0; left: 0; z-index: 2; padding: 14px 20px; }
 .sandart-bar .site-title { text-decoration: none; }
+
+/* ==========================================================================
+   砂に埋もれる本文（#sand-text：Home・About・Blog・Gallery）
+   sand.js が文字・画像を砂の中に描くので、DOM の文字・画像・飾りは透明にする（リンクはそのまま押せる）。
+   横にスクロールできるコードと表は砂に埋めず、ふつうに表示する。
+   ========================================================================== */
+html.sand-text-on #sand-text,
+html.sand-text-on #sand-text *:not(pre, pre *, .table-wrap, .table-wrap *) { color: transparent; text-decoration-color: transparent; }
+html.sand-text-on #sand-text img:not(pre img, .table-wrap img) { opacity: 0; }
+html.sand-photo-dom #sand-text img { opacity: 1; }   /* 画像を砂に描けなかったとき */
+html.sand-text-on #sand-text :is(code, .callout, .tags li, .tag, blockquote):not(pre *) { background: none; border-color: transparent; }
+html.sand-text-on #sand-text .gallery-tabs button { border-bottom-color: transparent; }   /* 選んでいるタブの下線は砂に描く */
+html.sand-text-on #sand-text .gallery-item { background: none; }   /* サムネイルの下地も見せない */
+html.sand-text-on #sand-text :is(pre, .table-wrap) { color: var(--medium-color); }   /* 埋めないもの（コード・表）は、ふつうの文字の色に戻す */

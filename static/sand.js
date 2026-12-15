@@ -305,7 +305,7 @@ if (IS_WORKER) {
 const cv = document.getElementById('sand');
 if (!cv) return;
 const docEl = document.documentElement;
-const textRoot = document.getElementById('sand-text');   // Home のみ
+const textRoot = document.getElementById('sand-text');   // 砂に埋もれる文字と画像（Home・About・Blog・Gallery の本文）
 
 // 画面の大きさに合わせて凹凸の大きさを変える（砂粒の細かさは変えない）
 //   FHD（1920×1080）より大きい画面では、FHD と同じ数の砂丘が画面に並ぶよう砂丘を大きくする
@@ -713,6 +713,7 @@ uniform float uZf, uFloorOn;     // 底面の文字の高さ / 描くかどう�
 uniform vec2 uGrid, uRes, uRipDir;
 uniform vec2 uOff, uOffPx;         // 共有の砂場：見えている位置（セル / CSS px）。ふだんは 0
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
+uniform float uTextOff, uTextH;  // 文字の帯：画面の上端が帯の何 px 目か / 帯の高さ（どちらも実際の画素）
 uniform float uView, uRipScale, uRipAmp, uHs, uBw;
 uniform float uAlb, uAmb, uSun;   // 砂の明るさ / 陰の明るさ / 日なたの強さ（style.css の --sand-light など）
 uniform vec3 uTint;               // 砂の色味（style.css の --sand-tint）   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
@@ -784,7 +785,7 @@ void main(){
   }
   // 文字と画像（高さ uZt の平面にある。砂がそれより高い所では埋もれる）
   if (uTextOn > 0.5) {
-    vec4 tm = texture(uText, px / uRes);
+    vec4 tm = texture(uText, vec2(px.x / uRes.x, (px.y + uTextOff) / uTextH));
     if (tm.a > 0.0) {
       float bury = step(r2.y, smoothstep(uZt - 0.5 * uBw, uZt + 0.45 * uBw, hgt));   // 埋もれ際の幅（砂丘の大きさによらない）
       col = mix(col, tm.rgb, tm.a * (1.0 - bury));
@@ -804,6 +805,7 @@ if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgram
 gl.useProgram(prog);
 const U = n => gl.getUniformLocation(prog, n);
 const uOff = U('uOff'), uOffPx = U('uOffPx');
+const uTextOff = U('uTextOff'), uTextH = U('uTextH');
 const uGrid = U('uGrid'), uRes = U('uRes'), uScale = U('uScale'), uDpr = U('uDpr'), uZt = U('uZt'), uTextOn = U('uTextOn');
 gl.uniform1i(U('uH'), 0); gl.uniform1i(U('uText'), 1); gl.uniform1i(U('uRip'), 2); gl.uniform1i(U('uFloor'), 3);
 gl.uniform3f(U('uL'), L[0], L[1], L[2]);
@@ -882,14 +884,22 @@ function upload() {
 }
 
 // ===========================================================================
-// Home: ページの文字と画像を、砂の中に描き込む
-//   #sand-text の中の文字を 1 文字ずつ、画面上の位置を調べて同じ場所に描く。
-//   DOM の文字は透明にしておくので、リンクはそのままクリックできる。
+// ページの文字と画像を、砂の中に描き込む（Home・About・Blog・Gallery の本文 = #sand-text）
+//   1. 文字 1 つずつ・画像 1 枚ずつの「ページの中での位置」を調べておく（レイアウト）。
+//      ウィンドウの大きさ・フォント・画像・中身が変わったときだけ調べ直す。
+//   2. 画面と、その上下に半画面ずつ足した「帯」に、そこにある文字と画像だけを描いて、砂の中の文字の画像にする。
+//      スクロールしても帯の中なら、読む位置をずらすだけ（描き直さない）。帯の外に出たら描き直す。
+//   DOM の文字は透明にしておくので、リンクはそのまま押せる。
+//   横にスクロールできるもの（コード・表）は砂に埋めず、ふつうに表示する。
 // ===========================================================================
 let tc = document.createElement('canvas');
 let hovered = null, photoBlocked = false, maskQueued = false, maskReady = false;
+let layout = null, layoutDirty = true, band = null;
+const NO_BURY = 'script, noscript, style, pre, .table-wrap';
+const BORDERS = [['.prose blockquote', 'left'], ['.gallery-tabs button[aria-selected="true"]', 'bottom']];   // 線として砂に描く枠
 
-function scheduleMask() {
+function scheduleMask(relayout) {
+  if (relayout !== false) layoutDirty = true;
   if (!textRoot || !W || maskQueued) return;
   maskQueued = true;
   requestAnimationFrame(() => { maskQueued = false; drawMask(); });
@@ -902,56 +912,113 @@ function imageRect(img) {   // object-fit: contain と object-position を考慮
   return { x: r.left + (r.width - w) * pos[0], y: r.top + (r.height - hh) * (pos[1] === undefined ? 0.5 : pos[1]), w, h: hh };
 }
 
-function drawMask() {
-  const dpr = cv.width / cssW;
-  tc.width = cv.width; tc.height = cv.height;
-  let x = tc.getContext('2d');
-  x.clearRect(0, 0, tc.width, tc.height);
-
-  // 画像（別のオリジン扱いで読めないとき＝file:// で開いたときなどは、画像だけ普通に表示する）
+// 1. レイアウト（ページの中での位置）を調べる
+function buildLayout() {
+  const sx = window.scrollX, sy = window.scrollY;
+  const imgs = [], glyphs = [], lines = [];
   for (const img of textRoot.querySelectorAll('img')) {
-    if (photoBlocked || !img.complete || !img.naturalWidth) continue;
-    const r = imageRect(img);
-    try {
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(img, r.x * dpr, r.y * dpr, r.w * dpr, r.h * dpr);
-      x.getImageData(0, 0, 1, 1);
-    } catch (_) {
-      photoBlocked = true;                        // 一度汚れた canvas は元に戻らないので作り直す
-      docEl.classList.add('sand-photo-dom');
-      tc = document.createElement('canvas');
-      tc.width = cv.width; tc.height = cv.height;
-      x = tc.getContext('2d');
-    }
+    if (img.closest(NO_BURY)) continue;
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    imgs.push({ img, top: r.top + sy, bottom: r.bottom + sy });
   }
-
-  // 文字
   const walker = document.createTreeWalker(textRoot, NodeFilter.SHOW_TEXT);
-  const range = document.createRange();
+  const range = document.createRange(), meas = document.createElement('canvas').getContext('2d');
+  const fontCache = new Map();
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const s = node.nodeValue, el = node.parentElement;
-    if (!s.trim() || !el || el.closest('script, noscript, style')) continue;
+    if (!s.trim() || !el || el.closest(NO_BURY)) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-    x.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * dpr}px ${cs.fontFamily}`;
-    const asc = x.measureText('あ').fontBoundingBoxAscent;
-    x.textBaseline = asc ? 'alphabetic' : 'middle';
-    const link = el.closest('a');
-    x.fillStyle = cs.getPropertyValue('--mask-color').trim() || cs.getPropertyValue('--ink').trim() || INK;   // 文字の種類（large / medium / small）の色
-    const underline = link && link === hovered;   // マウスを乗せたリンクだけ下線
+    const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    let asc = fontCache.get(font);
+    if (asc === undefined) { meas.font = font; asc = meas.measureText('あ').fontBoundingBoxAscent || 0; fontCache.set(font, asc); }
+    const color = cs.getPropertyValue('--mask-color').trim() || cs.getPropertyValue('--ink').trim() || INK;   // 文字の種類（large / medium / small）の色
+    const link = el.closest('a'), size = parseFloat(cs.fontSize);
+    const deco = /underline/.test(cs.textDecorationLine);
     for (let i = 0; i < s.length;) {
       const n = s.codePointAt(i) > 0xffff ? 2 : 1, ch = s.substr(i, n);
       if (ch.trim()) {
         range.setStart(node, i); range.setEnd(node, i + n);
         const r = range.getBoundingClientRect();
-        if (r.width > 0) {
-          const y = asc ? r.top * dpr + asc : (r.top + r.height / 2) * dpr;
-          x.fillText(ch, r.left * dpr, y);
-          if (underline) x.fillRect(r.left * dpr, (r.bottom + 1) * dpr, r.width * dpr, Math.max(1, dpr * 1.2));
-        }
+        if (r.width > 0) glyphs.push({ ch, x: r.left + sx, top: r.top + sy, bottom: r.bottom + sy, w: r.width, h: r.height, font, size, asc, color, link, deco });
       }
       i += n;
     }
+  }
+  for (const [sel, side] of BORDERS) for (const el of textRoot.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) continue;
+    lines.push(side === 'left' ? { x: r.left + sx, top: r.top + sy, w: 2, h: r.height } : { x: r.left + sx, top: r.bottom + sy - 1, w: r.width, h: 1 });
+  }
+  layout = { imgs, glyphs, lines };
+}
+
+function drawImg(x, img, dx, dy, dpr) {     // object-fit（contain / cover）どおりに描く
+  const r = img.getBoundingClientRect(), nw = img.naturalWidth, nh = img.naturalHeight;
+  const cs = getComputedStyle(img), fit = cs.objectFit;
+  const pos = (cs.objectPosition || '50% 50%').split(' ').map(v => v.endsWith('%') ? parseFloat(v) / 100 : 0.5);
+  const px = pos[0], py = pos[1] === undefined ? 0.5 : pos[1];
+  if (fit === 'cover') {
+    const s = Math.max(r.width / nw, r.height / nh), sw = r.width / s, sh = r.height / s;
+    x.drawImage(img, (nw - sw) * px, (nh - sh) * py, sw, sh, (r.left + dx) * dpr, (r.top + dy) * dpr, r.width * dpr, r.height * dpr);
+  } else if (fit === 'contain') {
+    const q = imageRect(img);
+    x.drawImage(img, (q.x + dx) * dpr, (q.y + dy) * dpr, q.w * dpr, q.h * dpr);
+  } else {
+    x.drawImage(img, (r.left + dx) * dpr, (r.top + dy) * dpr, r.width * dpr, r.height * dpr);
+  }
+}
+
+// 2. 帯に描いて、砂の中の文字の画像にする
+function drawMask() {
+  if (!textRoot || !W) return;
+  if (layoutDirty || !layout) { buildLayout(); layoutDirty = false; }
+  const dpr = cv.width / cssW, vh = cssH, sy = window.scrollY, sx = window.scrollX;
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  let margin = Math.round(vh * 0.5);
+  if ((vh + 2 * margin) * dpr > maxTex) margin = Math.max(0, Math.floor((maxTex / dpr - vh) / 2));
+  const top = sy - margin, bh = vh + 2 * margin;
+  band = { top, h: bh, dpr };
+  tc.width = cv.width; tc.height = Math.max(1, Math.round(bh * dpr));
+  let x = tc.getContext('2d');
+  x.clearRect(0, 0, tc.width, tc.height);
+  const dy = sy - top;                       // 画面の座標 → 帯の座標
+
+  // 画像（別のオリジン扱いで読めないとき＝file:// で開いたときなどは、画像だけ普通に表示する）
+  for (const it of layout.imgs) {
+    if (it.bottom < top || it.top > top + bh) continue;
+    const img = it.img;
+    if (photoBlocked || !img.complete || !img.naturalWidth) continue;
+    try {
+      x.imageSmoothingQuality = 'high';
+      drawImg(x, img, 0, dy, dpr);
+      x.getImageData(0, 0, 1, 1);
+    } catch (_) {
+      photoBlocked = true;                        // 一度汚れた canvas は元に戻らないので作り直す
+      docEl.classList.add('sand-photo-dom');
+      tc = document.createElement('canvas');
+      tc.width = cv.width; tc.height = Math.max(1, Math.round(bh * dpr));
+      x = tc.getContext('2d');
+    }
+  }
+
+  // 文字
+  let font = '';
+  for (const g of layout.glyphs) {
+    if (g.bottom < top || g.top > top + bh) continue;
+    const f = g.font.replace(` ${g.size}px `, ` ${g.size * dpr}px `);
+    if (f !== font) { x.font = font = f; x.textBaseline = g.asc ? 'alphabetic' : 'middle'; }
+    x.fillStyle = g.color;
+    const gx = (g.x - sx) * dpr, gt = (g.top - top) * dpr;
+    x.fillText(g.ch, gx, g.asc ? gt + g.asc * dpr : gt + g.h / 2 * dpr);
+    if (g.deco || (g.link && g.link === hovered)) x.fillRect(gx, (g.bottom - top + 1) * dpr, g.w * dpr, Math.max(1, dpr * 1.2));   // 下線（マウスを乗せたリンクも）
+  }
+  // 線として描く枠（引用の左の線・選んでいるタブの下線）
+  x.fillStyle = (getComputedStyle(docEl).getPropertyValue('--ink').trim()) || INK;
+  for (const l of layout.lines) {
+    if (l.top + l.h < top || l.top > top + bh) continue;
+    x.fillRect((l.x - sx) * dpr, (l.top - top) * dpr, Math.max(1, l.w * dpr), Math.max(1, l.h * dpr));
   }
 
   gl.activeTexture(gl.TEXTURE1);
@@ -959,21 +1026,37 @@ function drawMask() {
   resetUnpack(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tc);
   gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(uTextH, tc.height);
+  gl.uniform1f(uTextOff, dy * dpr);
   tc.width = tc.height = 1;
   gl.uniform1f(uTextOn, 1);
   if (!maskReady) { maskReady = true; docEl.classList.add('sand-text-on'); }
   needDraw = true; wake();
 }
 
+// スクロール：帯の中なら読む位置をずらすだけ。帯の外に出たら描き直す
+function onScroll() {
+  if (!maskReady || !band) return;
+  const sy = window.scrollY;
+  if (sy < band.top || sy + cssH > band.top + band.h) { scheduleMask(false); return; }
+  gl.uniform1f(uTextOff, (sy - band.top) * band.dpr);
+  needDraw = true; wake();
+}
+
 if (textRoot) {
-  for (const a of textRoot.querySelectorAll('a')) {
-    a.draggable = false;
-    const on = () => { hovered = a; scheduleMask(); }, off = () => { if (hovered === a) { hovered = null; scheduleMask(); } };
-    a.addEventListener('pointerenter', on); a.addEventListener('pointerleave', off);
-    a.addEventListener('focus', on); a.addEventListener('blur', off);
-  }
-  for (const img of textRoot.querySelectorAll('img')) img.addEventListener('load', scheduleMask);
-  window.addEventListener('scroll', scheduleMask, { passive: true });
+  for (const a of textRoot.querySelectorAll('a')) a.draggable = false;
+  textRoot.addEventListener('pointerover', e => {            // マウスを乗せたリンクに下線
+    const a = e.target.closest && e.target.closest('a');
+    if (a !== hovered) { hovered = a && textRoot.contains(a) ? a : null; scheduleMask(false); }
+  });
+  textRoot.addEventListener('pointerleave', () => { if (hovered) { hovered = null; scheduleMask(false); } });
+  textRoot.addEventListener('focusin', e => { const a = e.target.closest && e.target.closest('a'); if (a) { hovered = a; scheduleMask(false); } });
+  textRoot.addEventListener('focusout', () => { if (hovered) { hovered = null; scheduleMask(false); } });
+  textRoot.addEventListener('load', e => { if (e.target.tagName === 'IMG') scheduleMask(); }, true);   // 画像が読み込まれたら
+  window.addEventListener('scroll', onScroll, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => scheduleMask()).observe(textRoot);       // 中身の大きさが変わったら
+  if (window.MutationObserver) new MutationObserver(() => scheduleMask())                      // 中身が増えた・タブを切り替えた
+    .observe(textRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'hidden', 'src'] });
 }
 
 // ===========================================================================
@@ -1098,7 +1181,7 @@ function applySize(w, hh) {
   gl.uniform1f(uScale, w / CELL / cv.width);
   gl.uniform1f(uDpr, cv.width / w);
   needDraw = true; wake();
-  if (textRoot && maskReady) scheduleMask();
+  if (textRoot && maskReady) scheduleMask();   // ウィンドウの大きさが変わった：位置を調べ直す
 }
 async function resize(keep) {
   if (SHARED) {                           // 画面全体に、広い砂場の一部を映す
@@ -1577,7 +1660,7 @@ enqueue(async () => {
       await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 500))]);
     }
     drawMask();
-    if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', scheduleMask);
+    if (document.fonts) document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => scheduleMask());
     if (entrance) {                              // 入口：画像の大きさが決まってから置く（最大 1.5 秒待つ）
       const img = textRoot.querySelector('img');
       if (img && !(img.complete && img.naturalWidth)) await Promise.race([new Promise(r => img.addEventListener('load', r, { once: true })), new Promise(r => setTimeout(r, 1500))]);
