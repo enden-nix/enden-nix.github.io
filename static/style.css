@@ -349,6 +349,8 @@ a:not(.site-title) { color: var(--ink); --mask-color: var(--ink); }
 
 /* ギャラリー：トグルの下線とサムネイルの間をあける */
 .gallery-tabs { margin-bottom: 20px; }
+/* 萌の記録：見出しの下の本文とサムネイルの間をあける */
+.moelog-intro { margin-bottom: 20px; }
 
 /* Home: 砂の底に埋まった「砂場へ」の入口（文字は sand.js が砂の底面に描く。ここでは押せる範囲だけ決める） */
 html a.sunaba-entrance {
