@@ -10,10 +10,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="static/style.css?v=d75740fa">
+<link rel="stylesheet" href="static/style.css?v=d9c6fe4a">
 </head>
 <body class="page-sandart page-maker">
 <!-- 砂絵メーカー：選んだ画像の明るさを砂の高さにして、表の砂漠と同じ砂で描く。画像はこのブラウザの中だけで使い、どこにも送らない -->
+<div class="maker-cursor" id="maker-cursor" hidden></div>
 <canvas id="sand" aria-label="砂絵" data-maker data-relief="24.0" data-ripple="1"></canvas>
 <header class="sandart-bar">
   <a class="site-title" href="index.html">enden.moe</a>
@@ -29,7 +30,14 @@
     <button type="button" class="maker-toggle" id="m-toggle" aria-expanded="true" aria-controls="maker-body">調整を閉じる</button>
   </div>
   <div class="maker-body" id="maker-body">
-    <label class="maker-file">画像を選ぶ<input type="file" id="m-file" accept="image/*"></label>
+    <label class="maker-file">画像を選択<input type="file" id="m-file" accept="image/*"></label>
+    <fieldset>
+      <legend>ブラシ</legend>
+      <div class="maker-mode" role="group" aria-label="なぞったときの動き">
+        <button type="button" data-mode="dig" aria-pressed="true">Dig</button><button type="button" data-mode="fill" aria-pressed="false">Fill</button>
+      </div>
+      <label class="maker-row"><span>ブラシの太さ</span><input type="range" id="m-brush" min="1" max="30" step="0.5" value="8"><output></output></label>
+    </fieldset>
     <fieldset>
       <legend>画像</legend>
       <label class="maker-row"><span>明るさ</span><input type="range" id="m-bright" min="-0.5" max="0.5" step="0.01"><output></output></label>
@@ -50,14 +58,12 @@
         <select id="m-size"><option value="1">×1</option><option value="2" selected>×2</option><option value="3">×3</option></select></label>
       <div class="maker-actions">
         <button type="button" id="m-save">PNG を保存</button>
-        <button type="button" id="m-reset" class="maker-sub">初期値に戻す</button>
+        <button type="button" id="m-reset" class="maker-sub">砂絵をリセット</button>
       </div>
     </fieldset>
-    <p class="maker-status" id="maker-status" role="status"></p>
-    <p class="maker-note">点線の枠の四隅をつかむと、保存する範囲を変えられます。枠の中をなぞると砂を掘れます（掘った跡も保存されます）。画像はこのブラウザの中だけで使い、どこにも送りません。</p>
   </div>
 </aside>
-<script src="static/sandart-maker.js?v=d75740fa" defer></script>
-<script src="static/sand.js?v=d75740fa" defer></script>
+<script src="static/sandart-maker.js?v=d9c6fe4a" defer></script>
+<script src="static/sand.js?v=d9c6fe4a" defer></script>
 </body>
 </html>

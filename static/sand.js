@@ -323,6 +323,7 @@ const SHARED = cv.hasAttribute('data-shared');
 const MAKER = !SHARED && cv.hasAttribute('data-maker');
 const maker = { lum: null, lw: 0, lh: 0, relief: 24, ripple: 1, brightness: 0, contrast: 1, invert: false, rect: null };
 const HMAP = !SHARED && (cv.dataset.heightmap || MAKER) ? (MAKER ? maker : cv.dataset) : null;
+const DIGT = SHARED || MAKER;        // 裏砂漠と同じ掘り方（底まで掘れて、安息角で崩れる。Dig / Fill・ブラシの太さを変えられる）
 const WORLD_W = 5120, WORLD_H = 2880;   // 共有の砂場の広さ（CSS px。5K の iMac の画面と同じ）。画面にはその一部が見え、縦横にスクロールできる
 const S_CELL = 4;                  // 共有の砂場の 1 セル = 4px（広いので起伏は少し粗く計算する。砂粒の細かさは変わらない）
 const SW = WORLD_W / S_CELL, SH = WORLD_H / S_CELL;   // セル数（1280 × 720）。サーバーと同じにする
@@ -585,6 +586,7 @@ async function alloc(nW, nH, keep) {
   resetUnpack();
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, W, H, 0, gl.RGB, gl.FLOAT, buf);
   ax0 = ay0 = Infinity; ax1 = ay1 = -Infinity; clearChanged();
+  if (MAKER) makerDigs();
 }
 function resetUnpack() {
   gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
@@ -1361,7 +1363,7 @@ function hNear(x, y) {
   return h[iy * W + ix];
 }
 function processInput() {
-  if (SHARED) { sharedInput(); return; }
+  if (DIGT) { sharedInput(); return; }
   const r = BRUSH_SIZE / CELL;
   const depthBase = r * BRUSH_DEPTH / TKR;
   const sp = Math.max(0.5, r * 0.3);
@@ -1598,6 +1600,19 @@ api.carve = (r8, pts, T, kind, cont) => {    // pts: [x,y,x,y,...] を順につ�
 };
 api.mode = api.mode || 'dig';                 // 'dig'（掘る）か 'fill'（盛り土）。砂場のページの UI から変える
 api.flatten = () => { if (!dugT) return; dugT.fill(NEVER); fillT.fill(NEVER); dugR.fill(0); resetSurface(); };
+// 砂絵メーカー：砂を作り直したら、掘った跡（どこを・いつ掘ったか）を新しい砂に掘り直す（maker.keepDigs が false なら消す）
+//   時間は止めておく（掘った跡は戻らない）
+function makerDigs() {
+  const old = dugT && dugT.length === W * H && maker.keepDigs !== false ? { dugT, fillT, dugR, g: [gx0, gy0, gx1, gy1] } : null;
+  sharedInit();
+  sharedReady = true;
+  if (old) {
+    dugT = old.dugT; fillT = old.fillT; dugR = old.dugR;
+    [gx0, gy0, gx1, gy1] = old.g;
+    if (gx0 <= gx1) { dx0 = gx0; dy0 = gy0; dx1 = gx1; dy1 = gy1; sharedFlush(); }
+  }
+  maker.keepDigs = true;
+}
 // サーバーでまとめた表（マスごとの最後に掘った時刻・半径×8・最後に埋めた時刻）を重ねる（線を 1 本ずつ掘ったのと同じ結果になる）
 api.applySnapshot = (dug, fill, r8) => {
   if (!dugT || dug.length !== W * H) return false;
@@ -1744,7 +1759,10 @@ api.render = async (ctx, x0, y0, w, hh, dpr, onProgress) => {
   if (SHARED) {
     sharedFlush();
     if (cx0 <= cx1) { const ext = Math.ceil(hMax / KD) + 2; computeShadow(Math.max(0, cx0), Math.max(0, cy0), Math.min(W - 1, cx1 + ext), Math.min(H - 1, cy1 + ext)); clearChanged(); }
-  } else computeShadow(0, 0, W - 1, H - 1);             // ふつうの砂（砂絵メーカー）：いまの形で影を計算し直す（画面の更新はそのまま）
+  } else {                                               // 砂絵メーカー：掘った跡を反映して、いまの形で影を計算し直す（画面の更新はそのまま）
+    if (MAKER) sharedFlush();
+    computeShadow(0, 0, W - 1, H - 1);
+  }
   const look = lookValues(), tint = look.tint;
   const PW = Math.round(w * dpr), PH = Math.round(hh * dpr);
   const scale = 1 / (CELL * dpr), offX = x0 / CELL, offY = y0 / CELL;
@@ -1820,9 +1838,9 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   frameNo++;
   processInput();
-  if (SHARED) sharedFlush();
-  if (!SHARED) relax();
-  const healing = !SHARED && WIND > 0 && hx0 <= hx1;
+  if (DIGT) sharedFlush();
+  if (!DIGT) relax();
+  const healing = !DIGT && WIND > 0 && hx0 <= hx1;
   if (healing) {
     updateWind(dt);
     simAcc += dt;

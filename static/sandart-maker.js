@@ -3,6 +3,8 @@
  *   表の砂漠と同じ砂（砂丘・風紋）の上に、選んだ画像の暗い所ほど深く掘り下げた砂絵を描く（sand.js の data-maker）。
  *   画像の明るさ・コントラスト・深さ・風紋、砂の色・明るさ・影の濃さを変えられる。画像がなくても砂漠だけを保存できる。
  *   保存する範囲は、点線の枠の四隅をつかんで自由に決める。「PNG を保存」で、枠の中を見えているとおり（掘った跡も）描く。
+ *   「砂絵をリセット」で、選んだ画像と掘った跡を消して、何もない砂漠に戻す。
+ *   なぞると裏砂漠と同じように掘れる（底まで掘れて、安息角で崩れる）。Dig / Fill とブラシの太さを変えられる。
  *   画像はこのブラウザの中だけで使い、どこにも送らない。
  */
 (() => {
@@ -10,7 +12,7 @@
 const api = window.sandShared = window.sandShared || {};
 const $ = id => document.getElementById(id);
 const doc = document.documentElement, cv = $('sand');
-const panel = $('maker-panel'), frame = $('maker-frame'), status = $('maker-status'), sizeSel = $('m-size');
+const panel = $('maker-panel'), frame = $('maker-frame'), sizeSel = $('m-size'), saveBtn = $('m-save');
 const LUM_MAX = 1280;                 // 高さに使う画像の長い辺（砂絵のページと同じ）
 const LZ = Math.sin(26 * Math.PI / 180);   // 光の高さ（sand.js と同じ）
 const MIN = 40;                       // 枠のいちばん小さい大きさ（px）
@@ -118,13 +120,12 @@ for (const hd of frame.querySelectorAll('.maker-handle')) {
 
 // ---- 画像を読む ----
 async function loadFile(file) {
-  if (!file || !/^image\//.test(file.type || 'image/')) { say('画像のファイルを選んでください'); return; }
-  say('画像を読んでいます…');
+  if (!file || !/^image\//.test(file.type || 'image/')) { alert('画像のファイルを選んでください'); return; }
   let bmp;
   try { bmp = await createImageBitmap(file); }
   catch (_) {
     try { bmp = await new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = URL.createObjectURL(file); }); }
-    catch (e) { say('この画像は読めませんでした（JPEG・PNG・WebP などを選んでください）'); return; }
+    catch (e) { alert('この画像は読めませんでした（JPEG・PNG・WebP などを選んでください）'); return; }
   }
   const bw = bmp.width || bmp.naturalWidth, bh = bmp.height || bmp.naturalHeight;
   const sc = Math.min(1, LUM_MAX / Math.max(bw, bh));
@@ -137,29 +138,52 @@ async function loadFile(file) {
   img = { lum, lw, lh, name: (file.name || 'image').replace(/\.[^.]+$/, '') };
   selAuto = true; autoSel();                              // 保存する範囲は、まず画像に合わせる（あとで四隅を動かせる）
   await api.makerSet({ lum, lw, lh, rect: imageRect, ...shape() });
-  say(`${bw}×${bh} の画像から砂絵を作りました`);
+  doc.dataset.maker = 'image';                           // 画像から砂絵を作った（確認用の目印）
 }
-const say = t => { status.textContent = t; };
 
 // ---- 保存（枠の中を、見えているとおりに選んだ倍率で描く） ----
 let saving = false;
 async function save() {
   if (saving || !api.makerRender) return;
-  saving = true; $('m-save').disabled = true;
+  saving = true; saveBtn.disabled = true;
   try {
     const k = parseFloat(sizeSel.value) || 2, r = { ...sel };
     const c = document.createElement('canvas');
     c.width = Math.round(r.w * k); c.height = Math.round(r.h * k);
-    await api.makerRender(c.getContext('2d'), r.x, r.y, r.w, r.h, k, p => say(`保存用に描いています… ${Math.round(p * 100)}%`));
+    await api.makerRender(c.getContext('2d'), r.x, r.y, r.w, r.h, k, p => { saveBtn.textContent = `保存中… ${Math.round(p * 100)}%`; });   // 進み具合はボタンに出す
     const blob = await new Promise(res => c.toBlob(res, 'image/png'));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = img ? `sandart-${img.name}.png` : 'sandart.png';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    say(`保存しました（${c.width}×${c.height}）`);
-  } catch (e) { console.error(e); say('保存できませんでした'); }
-  saving = false; $('m-save').disabled = false;
+    doc.dataset.saved = `${c.width}x${c.height}`;          // 確認用の目印
+  } catch (e) { console.error(e); alert('保存できませんでした'); }
+  saveBtn.textContent = 'PNG を保存';
+  saving = false; saveBtn.disabled = false;
 }
+
+// ---- ブラシ（Dig / Fill・太さ。裏砂漠と同じ） ----
+const brush = $('m-brush'), ring = $('maker-cursor');
+const cellPx = () => (api.cell ? api.cell() : 2.6);
+function setBrush() {
+  const v = +brush.value; api.brush = v;
+  const px = 2 * v * cellPx();
+  ring.style.width = ring.style.height = px + 'px';
+  brush.parentElement.querySelector('output').textContent = Math.round(px) + 'px';
+}
+function setMode(mode) {
+  api.mode = mode;
+  for (const b of document.querySelectorAll('.maker-mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  doc.classList.toggle('maker-filling', mode === 'fill');
+}
+for (const b of document.querySelectorAll('.maker-mode button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+brush.addEventListener('input', setBrush);
+cv.addEventListener('pointermove', e => {                 // 砂の上ではブラシの大きさの輪を出す
+  if (e.pointerType === 'touch') return;
+  ring.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`; ring.hidden = false;
+});
+cv.addEventListener('pointerleave', () => { ring.hidden = true; });
+setMode('dig'); setBrush();
 
 // ---- つなぐ ----
 setControls(DEF);
@@ -167,16 +191,20 @@ for (const k of ['bright', 'contrast', 'relief', 'ripple']) ctl[k].addEventListe
 ctl.invert.addEventListener('change', applyShape);
 for (const k of ['light', 'shade']) ctl[k].addEventListener('input', () => { showValue(ctl[k]); applyLook(); });
 ctl.color.addEventListener('input', applyLook);
-$('m-reset').addEventListener('click', () => { setControls(DEF); applyLook(); applyShape(); });
+$('m-reset').addEventListener('click', () => {           // 砂絵をリセット：選んだ画像と掘った跡を消して、何もない砂漠に戻す（スライダーはそのまま）
+  if (!api.makerSet) return;
+  img = null; selAuto = true; autoSel();                  // 保存する範囲も最初の大きさに
+  api.makerSet({ lum: null, lw: 0, lh: 0, keepDigs: false }); delete doc.dataset.maker;
+});
 $('m-file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
 $('m-save').addEventListener('click', save);
 $('m-toggle').addEventListener('click', () => {
   const closed = panel.classList.toggle('closed');
   $('m-toggle').setAttribute('aria-expanded', String(!closed));
-  $('m-toggle').textContent = closed ? '調整を開く' : '調整を閉じる';
+  $('m-toggle').textContent = closed ? '調整メニュー' : '調整を閉じる';
   autoSel(); if (img) api.makerSet({});
 });
-window.addEventListener('resize', () => autoSel());
+window.addEventListener('resize', () => { autoSel(); setTimeout(setBrush, 300); });
 // ドラッグ＆ドロップ
 window.addEventListener('dragover', e => { e.preventDefault(); doc.classList.add('maker-dragging'); });
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) doc.classList.remove('maker-dragging'); });
@@ -187,6 +215,6 @@ window.addEventListener('drop', e => {
 });
 autoSel();
 // sand.js の準備ができたら、砂の見た目と形を合わせる
-const ready = () => { applyLook(); applyShape(); };
+const ready = () => { applyLook(); applyShape(); setBrush(); };
 const t = setInterval(() => { if (api.makerSet && doc.classList.contains('sand-ready')) { clearInterval(t); ready(); } }, 100);
 })();
