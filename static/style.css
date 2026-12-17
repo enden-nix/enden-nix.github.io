@@ -455,12 +455,16 @@ html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土の�
 .sandart-bar .site-title { text-decoration: none; }
 
 /* 砂絵メーカー（sandart-maker.html）：画面いっぱいの砂の上に、砂絵を置く枠と操作パネル */
-.maker-frame { position: fixed; z-index: 1; pointer-events: none; outline: 1px dashed rgba(0, 0, 0, .28); outline-offset: 2px; }
-.maker-drop {
-  position: fixed; z-index: 1; left: 0; right: 340px; top: 45%; margin: 0; text-align: center; pointer-events: none;
-  font-size: var(--medium-size); color: var(--small-color);
+.maker-frame { position: fixed; z-index: 2; pointer-events: none; outline: 1px dashed rgba(0, 0, 0, .4); }
+.maker-handle {                          /* 四隅のつまみ（つかんで保存する範囲を変える） */
+  position: absolute; width: 12px; height: 12px; margin: -6px; background: var(--ink); pointer-events: auto; touch-action: none;
 }
-html.maker-dragging .maker-frame, html.maker-dragging .maker-drop { color: var(--ink); outline-color: var(--ink); }
+.maker-handle::before { content: ""; position: absolute; inset: -10px; }   /* つかみやすいように、見えない所まで広げる */
+.maker-handle[data-corner="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.maker-handle[data-corner="ne"] { right: 0; top: 0; cursor: nesw-resize; }
+.maker-handle[data-corner="sw"] { left: 0; bottom: 0; cursor: nesw-resize; }
+.maker-handle[data-corner="se"] { right: 0; bottom: 0; cursor: nwse-resize; }
+html.maker-dragging .maker-frame { outline-color: var(--ink); }
 .maker-panel {
   position: fixed; z-index: 3; top: 16px; right: 16px; width: 300px; max-height: calc(100vh - 32px); overflow: auto;
   box-sizing: border-box; padding: 14px 16px; border-radius: 0;
@@ -510,7 +514,6 @@ html.maker-dragging .maker-frame, html.maker-dragging .maker-drop { color: var(-
   .maker-panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 48vh; border-radius: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
   .maker-toggle { display: block; padding: 3px 10px !important; font-size: 12px !important; }
   .maker-panel.closed .maker-body { display: none; }
-  .maker-drop { right: 0; top: 30%; }
 }
 
 /* ==========================================================================
