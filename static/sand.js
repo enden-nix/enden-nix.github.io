@@ -318,7 +318,11 @@ let TK = TKR / DUNE_SCALE;                                              // 砂�
 // 共有の砂場（<canvas id="sand" data-shared>）: 全員が同じ大きさの砂場を見る。画面に合わせて拡大縮小するだけ
 const SHARED = cv.hasAttribute('data-shared');
 // 砂絵のページ（<canvas id="sand" data-heightmap="…png">）: 地形を作る代わりに、画像の明るさを砂の高さにする
-const HMAP = !SHARED && cv.dataset.heightmap ? cv.dataset : null;
+// 砂絵メーカー（<canvas id="sand" data-maker>）: 画像は sandart-maker.js が api.makerSet で渡す。明るさ・コントラスト・深さなどもそこから変える
+//   画像は maker.rect()（CSS px の枠）の中に収まるように置く。砂は満杯（枠の外はいちばん高い所）で、画像の暗い所ほど掘り下げる
+const MAKER = !SHARED && cv.hasAttribute('data-maker');
+const maker = { lum: null, lw: 0, lh: 0, relief: 24, ripple: 0.35, brightness: 0, contrast: 1, invert: false, rect: null };
+const HMAP = !SHARED && (cv.dataset.heightmap || MAKER) ? (MAKER ? maker : cv.dataset) : null;
 const WORLD_W = 5120, WORLD_H = 2880;   // 共有の砂場の広さ（CSS px。5K の iMac の画面と同じ）。画面にはその一部が見え、縦横にスクロールできる
 const S_CELL = 4;                  // 共有の砂場の 1 セル = 4px（広いので起伏は少し粗く計算する。砂粒の細かさは変わらない）
 const SW = WORLD_W / S_CELL, SH = WORLD_H / S_CELL;   // セル数（1280 × 720）。サーバーと同じにする
@@ -412,6 +416,7 @@ async function genLocal(nW, nH) {
 //   画面を覆うように置き（はみ出た所は切れる）、少しぼかしてから、斜面を安息角より緩くする（砂として崩れない形にする）
 let hmLum = null, hmW = 0, hmH = 0;
 async function loadHeightmap() {
+  if (MAKER) { hmLum = maker.lum; hmW = maker.lw; hmH = maker.lh; return; }
   if (hmLum) return;
   const img = new Image();
   img.src = HMAP.heightmap;
@@ -429,18 +434,34 @@ async function loadHeightmap() {
 }
 async function heightmapTerrain(nW, nH) {
   await loadHeightmap();
-  const s = Math.max(nW / hmW, nH / hmH);                 // 1 画素 = 何セルか（画面を覆う大きさ）
-  const ox = (nW - hmW * s) / 2, oy = (nH - hmH * s) / 2;
+  let s, ox, oy, rw = nW, rh = nH, lum = hmLum, edge = -1;
+  if (MAKER) {                                             // 砂絵メーカー：明るさ・コントラスト・反転をかけ、枠の中に収める
+    const c = maker.contrast, b = maker.brightness, inv = !!maker.invert;
+    lum = new Float32Array(hmLum.length);
+    for (let i = 0; i < lum.length; i++) {
+      let v = (hmLum[i] - 0.5) * c + 0.5 + b; v = v < 0 ? 0 : v > 1 ? 1 : v;
+      lum[i] = inv ? 1 - v : v;
+    }
+    const r = maker.rect ? maker.rect() : { x: 0, y: 0, w: nW * CELL, h: nH * CELL };
+    rw = r.w / CELL; rh = r.h / CELL;
+    s = Math.min(rw / hmW, rh / hmH);
+    ox = r.x / CELL - 0.5 + (rw - hmW * s) / 2; oy = r.y / CELL - 0.5 + (rh - hmH * s) / 2;
+    edge = 1;                                              // 枠の外は満杯（いちばん高い所）。画像の暗い所が掘り下げた形になる
+  } else {
+    s = Math.max(nW / hmW, nH / hmH);                      // 1 画素 = 何セルか（画面を覆う大きさ）
+    ox = (nW - hmW * s) / 2; oy = (nH - hmH * s) / 2;
+  }
   const k = Math.max(1, Math.min(8, Math.ceil(1 / s)));   // 画像のほうが細かいときは、まとめて平均する
-  const relief = (parseFloat(HMAP.relief) || 24) * Math.min(nW, nH) / 415;   // 画面が小さくても同じ見た目になるように
+  const relief = (parseFloat(HMAP.relief) || 0) * Math.min(rw, rh) / 415;   // 画面が小さくても同じ見た目になるように
   const BASE = 2;
   let hh = new Float32Array(nW * nH);
   for (let y = 0; y < nH; y++) for (let x = 0; x < nW; x++) {
     let a = 0;
     for (let sy = 0; sy < k; sy++) for (let sx = 0; sx < k; sx++) {
-      const u = Math.min(hmW - 1, Math.max(0, Math.floor((x + (sx + 0.5) / k - ox) / s)));
-      const v = Math.min(hmH - 1, Math.max(0, Math.floor((y + (sy + 0.5) / k - oy) / s)));
-      a += hmLum[v * hmW + u];
+      const fu = Math.floor((x + (sx + 0.5) / k - ox) / s), fv = Math.floor((y + (sy + 0.5) / k - oy) / s);
+      if (edge >= 0 && (fu < 0 || fv < 0 || fu >= hmW || fv >= hmH)) { a += edge; continue; }   // 枠の外
+      const u = Math.min(hmW - 1, Math.max(0, fu)), v = Math.min(hmH - 1, Math.max(0, fv));
+      a += lum[v * hmW + u];
     }
     hh[y * nW + x] = BASE + relief * a / (k * k);
   }
@@ -485,7 +506,7 @@ async function heightmapTerrain(nW, nH) {
   return { h: hh, rip, tile: genRipples() };
 }
 async function getTerrain(nW, nH) {
-  if (HMAP) return heightmapTerrain(nW, nH);
+  if (HMAP && (!MAKER || maker.lum)) return heightmapTerrain(nW, nH);   // 砂絵メーカーで画像がまだないときは、ふつうの砂漠
   const key = `${CACHE_TAG}:${curSeed}:${nW}x${nH}:${TK.toFixed(4)}`;
   const hit = await cacheGet(key);
   if (hit && hit.h && hit.h.length === nW * nH && hit.tile) return hit;
@@ -719,7 +740,7 @@ uniform vec2 uOff, uOffPx;         // 共有の砂場：見えている位置（
 uniform float uScale, uDpr, uCell, uZt, uTextOn;
 uniform float uTextOff, uTextH;  // 文字の帯：画面の上端が帯の何 px 目か / 帯の高さ（どちらも実際の画素）
 uniform float uView, uRipScale, uRipAmp, uHs, uBw;
-uniform float uAlb, uAmb, uSun;   // 砂の明るさ / 陰の明るさ / 日なたの強さ（style.css の --sand-light など）
+uniform float uAlb, uAmb, uSun, uShK;   // uShK: 落ちる影の濃さ（--sand-shadow）   // 砂の明るさ / 陰の明るさ / 日なたの強さ（style.css の --sand-light など）
 uniform vec3 uTint;               // 砂の色味（style.css の --sand-tint）   // 画面の大きさの比 / 風紋 1 テクセルの px / 風紋の高さ / 高さの縮尺
 uniform vec3 uL;
 out vec4 o;
@@ -770,7 +791,7 @@ void main(){
   float cover = step(r2.x, smoothstep(0.1 * uHs, 0.9 * uHs, c.x));
   vec3 n = normalize(vec3(-grad + (r - 0.5) * 0.22 * cover, 1.0));
   float diff = max(dot(n, uL), 0.0);
-  float shadow = 1.0 - 0.85 * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
+  float shadow = 1.0 - uShK * smoothstep(0.03 * uHs, 1.0 * uHs, c.y);
   float alb = uAlb + 0.06 * (clump - 0.5) + 0.12 * pow(r.x, 4.0);
   if (r.y > 0.975) alb += 0.08;
   alb = mix(uAlb - 0.08, alb, cover);
@@ -836,13 +857,14 @@ function cssRgb(cs, name, def) {
 function lookValues() {
   const cs = getComputedStyle(docEl);
   return { alb: cssNum(cs, '--sand-light', 0.86), amb: cssNum(cs, '--sand-ambient', 0.52), sun: cssNum(cs, '--sand-sun', 0.86),
-           tint: cssRgb(cs, '--sand-tint', [1, 1, 1]) };
+           tint: cssRgb(cs, '--sand-tint', [1, 1, 1]), shk: cssNum(cs, '--sand-shadow', 0.85) };
 }
 function readLook() {
   const v = lookValues();
   gl.uniform1f(U('uAlb'), v.alb);
   gl.uniform1f(U('uAmb'), v.amb);
   gl.uniform1f(U('uSun'), v.sun);
+  gl.uniform1f(U('uShK'), v.shk);
   gl.uniform3f(U('uTint'), v.tint[0], v.tint[1], v.tint[2]);
 }
 readLook();
@@ -1689,8 +1711,10 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 // 砂場の (x0, y0) から幅 w・高さ h（CSS px）を、ctx（2D キャンバス、dpr 倍の画素数）に描く
 api.render = async (ctx, x0, y0, w, hh, dpr, onProgress) => {
   if (!buf || !ripTile) throw new Error('sand not started');
-  sharedFlush();
-  if (cx0 <= cx1) { const ext = Math.ceil(hMax / KD) + 2; computeShadow(Math.max(0, cx0), Math.max(0, cy0), Math.min(W - 1, cx1 + ext), Math.min(H - 1, cy1 + ext)); clearChanged(); }
+  if (SHARED) {
+    sharedFlush();
+    if (cx0 <= cx1) { const ext = Math.ceil(hMax / KD) + 2; computeShadow(Math.max(0, cx0), Math.max(0, cy0), Math.min(W - 1, cx1 + ext), Math.min(H - 1, cy1 + ext)); clearChanged(); }
+  } else computeShadow(0, 0, W - 1, H - 1);             // ふつうの砂（砂絵メーカー）：いまの形で影を計算し直す（画面の更新はそのまま）
   const look = lookValues(), tint = look.tint;
   const PW = Math.round(w * dpr), PH = Math.round(hh * dpr);
   const scale = 1 / (CELL * dpr), offX = x0 / CELL, offY = y0 / CELL;
@@ -1721,7 +1745,7 @@ api.render = async (ctx, x0, y0, w, hh, dpr, onProgress) => {
       let nx = -grx + (rx - 0.5) * 0.22 * cover, ny = -gry + (ry - 0.5) * 0.22 * cover, nz = 1;
       const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
       const ndl = nx * L[0] + ny * L[1] + nz * L[2], diff = ndl > 0 ? ndl : 0;
-      const shadow = 1 - 0.85 * sstep(0.03 * Hs, 1 * Hs, cy);
+      const shadow = 1 - look.shk * sstep(0.03 * Hs, 1 * Hs, cy);
       let alb = look.alb + 0.06 * (clump - 0.5) + 0.12 * rx * rx * rx * rx;
       if (ry > 0.975) alb += 0.08;
       alb = (look.alb - 0.08) + (alb - (look.alb - 0.08)) * cover;
@@ -1759,8 +1783,10 @@ api.start = seed => enqueue(async () => {   // サーバーから砂場の種を
 // ループ（操作中・崩落中・風で埋まっている途中だけ動き、それ以外は停止）
 // ===========================================================================
 let running = false, last = 0, simAcc = 0;
-function wake() { if (!running && h) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
+let paused = false;                    // 砂絵メーカーの保存中（別の大きさの砂を一時的に作っている間）は、画面の砂を動かさない
+function wake() { if (!running && h && !paused) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 function frame(now) {
+  if (paused) { running = false; return; }
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
   frameNo++;
   processInput();
@@ -1790,12 +1816,48 @@ window.addEventListener('keydown', e => {
   }
 });
 let rt = 0;
-window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => enqueue(() => resize(true)), 150); });
+window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => enqueue(() => resize(!MAKER)), 150); });   // 砂絵メーカーは枠が動くので作り直す
 
 // ===========================================================================
 // 開始
 // ===========================================================================
 if (SHARED) { if (api.onReady) api.onReady(); return; }
+if (MAKER) {                                   // 砂絵メーカー：設定を変えたら砂を作り直す（続けて変えたときは 1 回にまとめる）
+  let pending = false;
+  api.makerSet = opts => {
+    Object.assign(maker, opts);
+    if (pending) return queue;
+    pending = true;
+    return enqueue(async () => { pending = false; if (W) { await alloc(W, H, false); needDraw = true; wake(); } });
+  };
+  api.look = () => { readLook(); needDraw = true; wake(); };
+  // 保存：画面の枠とは別に、outW×outH（px）の大きさで砂を作り直して描く（画面で見るのと同じ砂粒・風紋の細かさ）。
+  //   画面の砂（掘った跡も）はそのまま残す
+  api.makerExport = (ctx, outW, outH, onProgress) => enqueue(async () => {
+    const keep = { W, H, h, m, t0, m0, hz, buf, hMax, ZT, rect: maker.rect, ch: [cx0, cy0, cx1, cy1], hl: [hx0, hy0, hx1, hy1] };
+    paused = true;
+    try {
+      const nW = Math.ceil(outW / CELL) + 1, nH = Math.ceil(outH / CELL) + 1;
+      maker.rect = () => ({ x: 0, y: 0, w: outW, h: outH });
+      const res = await heightmapTerrain(nW, nH);
+      W = nW; H = nH; h = res.h; m = new Float32Array(W * H); hz = new Float32Array(W * H); buf = new Float32Array(W * H * 3);
+      ax0 = 0; ay0 = 0; ax1 = W - 1; ay1 = H - 1;
+      for (let k = 0; k < 4; k++) { relax(); if (ax0 > ax1) break; await yieldNow(); }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        m[i] = rippleTarget(i, x, y, WUX, WUY) * res.rip[i] * (0.6 + 0.4 * smooth(-0.4, 0.4, noise(x * TK / 90 + 40, y * TK / 90 + 40)));
+      }
+      t0 = h; m0 = m; hMax = 0;
+      for (let i = 0; i < h.length; i++) if (h[i] > hMax) hMax = h[i];
+      await api.render(ctx, 0, 0, outW, outH, 1, onProgress);
+    } finally {
+      ({ W, H, h, m, t0, m0, hz, buf, hMax, ZT } = keep); maker.rect = keep.rect;
+      [cx0, cy0, cx1, cy1] = keep.ch; [hx0, hy0, hx1, hy1] = keep.hl;   // 動いている範囲も元の砂のものに戻す
+      ax0 = ay0 = Infinity; ax1 = ay1 = -Infinity;
+      paused = false; needDraw = true; wake();
+    }
+  });
+}
 useSeed(false);
 enqueue(async () => {
   await resize(false);

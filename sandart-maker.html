@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>砂絵メーカー | enden.moe</title>
+<meta name="description" content="enden の個人サイトです 砂の中に何か埋まっているかもしれません">
+<meta property="og:title" content="砂絵メーカー | enden.moe">
+<meta property="og:description" content="enden の個人サイトです 砂の中に何か埋まっているかもしれません">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="static/style.css?v=5d9644d5">
+</head>
+<body class="page-sandart page-maker">
+<!-- 砂絵メーカー：選んだ画像の明るさを砂の高さにして、表の砂漠と同じ砂で描く。画像はこのブラウザの中だけで使い、どこにも送らない -->
+<canvas id="sand" aria-label="砂絵" data-maker data-relief="24.0" data-ripple="0.35"></canvas>
+<header class="sandart-bar">
+  <a class="site-title" href="index.html">enden.moe</a>
+</header>
+<div class="maker-frame" id="maker-frame" hidden></div>
+<p class="maker-drop" id="maker-drop">画像を選ぶか、ここにドロップしてください</p>
+<aside class="maker-panel" id="maker-panel" data-no-dig aria-label="砂絵メーカーの操作">
+  <div class="maker-head">
+    <h1 class="maker-title">砂絵メーカー</h1>
+    <button type="button" class="maker-toggle" id="m-toggle" aria-expanded="true" aria-controls="maker-body">調整を閉じる</button>
+  </div>
+  <div class="maker-body" id="maker-body">
+    <label class="maker-file">画像を選ぶ<input type="file" id="m-file" accept="image/*"></label>
+    <fieldset>
+      <legend>画像</legend>
+      <label class="maker-row"><span>明るさ</span><input type="range" id="m-bright" min="-0.5" max="0.5" step="0.01"><output></output></label>
+      <label class="maker-row"><span>コントラスト</span><input type="range" id="m-contrast" min="0.2" max="3" step="0.05"><output></output></label>
+      <label class="maker-row"><span>深さ</span><input type="range" id="m-relief" min="0" max="80" step="1"><output></output></label>
+      <label class="maker-row"><span>風紋</span><input type="range" id="m-ripple" min="0" max="1" step="0.05"><output></output></label>
+      <label class="maker-check"><input type="checkbox" id="m-invert"> 明暗を反転（暗い所を高くする）</label>
+    </fieldset>
+    <fieldset>
+      <legend>砂</legend>
+      <label class="maker-row"><span>砂の色</span><input type="color" id="m-color"><output></output></label>
+      <label class="maker-row"><span>砂の明るさ</span><input type="range" id="m-light" min="0.4" max="1.2" step="0.01"><output></output></label>
+      <label class="maker-row"><span>影の濃さ</span><input type="range" id="m-shade" min="0" max="2" step="0.05"><output></output></label>
+    </fieldset>
+    <fieldset>
+      <legend>保存</legend>
+      <label class="maker-row"><span>大きさ</span>
+        <select id="m-size"><option value="1200">長辺 1200px</option><option value="1600" selected>長辺 1600px</option><option value="2400">長辺 2400px</option></select><output></output></label>
+      <div class="maker-actions">
+        <button type="button" id="m-save" disabled>PNG を保存</button>
+        <button type="button" id="m-reset" class="maker-sub">初期値に戻す</button>
+      </div>
+    </fieldset>
+    <p class="maker-status" id="maker-status" role="status">読み込み中…</p>
+    <p class="maker-note">画像はこのブラウザの中だけで使い、どこにも送りません。</p>
+  </div>
+</aside>
+<script src="static/sandart-maker.js?v=5d9644d5" defer></script>
+<script src="static/sand.js?v=5d9644d5" defer></script>
+</body>
+</html>

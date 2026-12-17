@@ -454,6 +454,65 @@ html.sunaba-filling .sunaba-cursor { border-style: dashed; }   /* 盛り土の�
 .sandart-bar { position: fixed; top: 0; left: 0; z-index: 2; padding: 14px 20px; }
 .sandart-bar .site-title { text-decoration: none; }
 
+/* 砂絵メーカー（sandart-maker.html）：画面いっぱいの砂の上に、砂絵を置く枠と操作パネル */
+.maker-frame { position: fixed; z-index: 1; pointer-events: none; outline: 1px dashed rgba(0, 0, 0, .28); outline-offset: 2px; }
+.maker-drop {
+  position: fixed; z-index: 1; left: 0; right: 340px; top: 45%; margin: 0; text-align: center; pointer-events: none;
+  font-size: var(--medium-size); color: var(--small-color);
+}
+html.maker-dragging .maker-frame, html.maker-dragging .maker-drop { color: var(--ink); outline-color: var(--ink); }
+.maker-panel {
+  position: fixed; z-index: 3; top: 16px; right: 16px; width: 300px; max-height: calc(100vh - 32px); overflow: auto;
+  box-sizing: border-box; padding: 14px 16px; border-radius: 0;
+  background: rgba(255, 255, 255, .86); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, .12);
+  font-size: 13px; line-height: 1.6; font-weight: 500; color: #222; accent-color: var(--ink);
+}
+.maker-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.maker-title { margin: 0; font-size: 15px; line-height: 1.6; font-weight: 600; color: var(--large-color); }
+.maker-toggle { display: none; }
+.maker-panel fieldset { margin: 10px 0 0; padding: 8px 0 0; border: 0; border-top: 1px solid rgba(0, 0, 0, .1); }
+.maker-panel legend { padding: 0 6px 0 0; font-weight: 600; color: var(--small-color); }
+.maker-row { display: grid; grid-template-columns: 6.5em 1fr 3em; align-items: center; gap: 8px; margin: 4px 0; }
+.maker-row input[type=range] { width: 100%; margin: 0; }
+.maker-row input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid rgba(0, 0, 0, .2); border-radius: 0; background: none; }
+.maker-row input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.maker-row input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }
+.maker-row input[type=color]::-moz-color-swatch { border: 0; border-radius: 0; }
+/* スライダー：角のない四角いつまみ */
+.maker-row input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: none; }
+.maker-row input[type=range]::-webkit-slider-runnable-track { height: 3px; background: rgba(0, 0, 0, .25); border-radius: 0; }
+.maker-row input[type=range]::-moz-range-track { height: 3px; background: rgba(0, 0, 0, .25); border-radius: 0; }
+.maker-row input[type=range]::-moz-range-progress { height: 3px; background: var(--ink); }
+.maker-row input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 16px; margin-top: -6.5px; border: 0; border-radius: 0; background: var(--ink); cursor: pointer; }
+.maker-row input[type=range]::-moz-range-thumb { width: 10px; height: 16px; border: 0; border-radius: 0; background: var(--ink); cursor: pointer; }
+.maker-check input { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin: 0; border: 1px solid rgba(0, 0, 0, .45); border-radius: 0; background: #fff; display: grid; place-content: center; cursor: pointer; }
+.maker-check input:checked { background: var(--ink); border-color: var(--ink); }
+.maker-check input:checked::after { content: ""; width: 6px; height: 3px; margin-top: -2px; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.maker-row select {
+  -webkit-appearance: none; appearance: none; font: inherit; padding: 2px 22px 2px 6px; border: 1px solid rgba(0, 0, 0, .3); border-radius: 0; color: inherit; cursor: pointer;
+  background: #fff linear-gradient(45deg, transparent 50%, #444 50%) calc(100% - 12px) 55% / 5px 5px no-repeat;   /* ▼ の印 */
+  background-image: linear-gradient(45deg, transparent 50%, #444 50%), linear-gradient(135deg, #444 50%, transparent 50%);
+  background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+}
+.maker-row output { text-align: right; font-variant-numeric: tabular-nums; color: var(--small-color); }
+.maker-check { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; }
+.maker-file { display: block; margin: 12px 0 0; padding: 8px 0; text-align: center; border-radius: 0; background: var(--ink); color: #fff; font-weight: 600; cursor: pointer; }
+.maker-file input { display: none; }
+.maker-actions { display: flex; gap: 8px; margin: 8px 0 0; }
+.maker-panel button { font: inherit; padding: 6px 12px; border-radius: 0; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.maker-panel button:disabled { opacity: .45; cursor: default; }
+.maker-panel #m-save { background: var(--ink); color: #fff; font-weight: 600; }
+.maker-panel .maker-sub { border-color: rgba(0, 0, 0, .2); color: #444; }
+.maker-status { margin: 10px 0 0; min-height: 1.6em; color: #222; }
+.maker-note { margin: 4px 0 0; font-size: 11px; color: var(--small-color); }
+@media (max-width: 720px) {             /* 狭い画面：パネルは下に。閉じられる */
+  .maker-panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 48vh; border-radius: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .maker-toggle { display: block; padding: 3px 10px !important; font-size: 12px !important; }
+  .maker-panel.closed .maker-body { display: none; }
+  .maker-drop { right: 0; top: 30%; }
+}
+
 /* ==========================================================================
    砂に埋もれる本文（#sand-text：Home・About・Blog・Gallery）
    sand.js が文字・画像を砂の中に描くので、DOM の文字・画像・飾りは透明にする（リンクはそのまま押せる）。
