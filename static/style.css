@@ -246,10 +246,9 @@ details.callout[open] > summary { margin-bottom: 0; }
 .img-hover { position: relative; display: block; width: fit-content; max-width: 100%; margin-inline: auto; line-height: 0; }   /* ブログ記事の画像を包む枠（ホバーの色用） */
 .image-grid .img-hover { width: 100%; }
 @media (min-width: 641px) { .post .prose > figure .img-hover { max-width: 50%; } }   /* スマホ以外では、画像は最大でもカラムの横幅の 50% */
-/* ブログ記事：画像の前後（画像どうし・文章と画像の間）には、1 行分の間をあける
-   （Markdown で空行をはさんだ所。空行なしで続けた画像は 1 つのグリッドに並ぶ） */
-.post .prose > :is(figure, .image-grid) + *,
-.post .prose > * + :is(figure, .image-grid) { margin-top: calc(var(--medium-size) * var(--medium-line)); }
+/* 空行（Markdown で改行 2 回）の目印。ブログ記事では 1 行分の間をあける（文章・画像の間。空行なしで続けた画像は 1 つのグリッドに並ぶ）。ほかのページでは何もしない */
+.blank-line { display: none; }
+.post .prose .blank-line { display: block; height: calc(var(--medium-size) * var(--medium-line)); }
 .prose figcaption { margin-top: 0; text-align: center; }
 .image-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 0 0 calc(var(--block-gap) * var(--medium-size)); }
 .image-grid figure { margin: 0; }
