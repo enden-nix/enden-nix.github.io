@@ -1294,7 +1294,7 @@ function pushPt(p, e) {
 // ページのどこでなぞっても、その下の砂を掘る（文字の上でも、スクロール中でも）
 //   マウス・ペン : pointer イベント。リンクやボタンなど、押して使う物の上から始めたときは掘らない
 //   タッチ       : 砂の上（canvas）なら pointer イベント。文字などの上ならスクロールを止めずに touch イベントで掘る
-const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img:not(.post img, .home-photo img), [data-no-dig]';
+const NO_DIG = 'a, button, input, textarea, select, summary, label, pre, .lightbox, figure img:not(.home-photo img), [data-no-dig]';
 // 指 2 本以上の操作（2 本指タップ・ピンチなど）では掘らない
 //   指で掘るのは、触ってから TOUCH_HOLD ミリ秒たってから。その間に 2 本目の指が来たら取りやめる。
 //   指が 2 本以上になったら、全部の指を離すまで指では掘らない（掘りかけの線もそこで終わる）

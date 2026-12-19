@@ -52,8 +52,14 @@ function open(items, index) {
 }
 function close() { box.hidden = true; document.body.classList.remove('no-scroll'); }
 
-// About などの画像（クリックで拡大）
-const figures = Array.from(document.querySelectorAll('.prose figure img')).filter(img => !img.closest('.post'));   // ブログ記事の画像は拡大しない
+// 記事・About の画像（クリックで Gallery と同じように拡大）
+const figures = Array.from(document.querySelectorAll('.prose figure img'));
+// ブログ記事の画像は、ホバーで Gallery と同じようにオレンジっぽくする（画像を包む枠に色をかぶせる。右クリック・長押しは画像に届く）
+for (const img of document.querySelectorAll('.post .prose figure img')) {
+  const wrap = document.createElement('span');
+  wrap.className = 'img-hover';
+  img.before(wrap); wrap.appendChild(img);
+}
 const figItems = figures.map(img => {
   const cap = img.closest('figure').querySelector('figcaption');
   return { src: img.currentSrc || img.src, caption: cap ? cap.textContent : '', alt: img.alt };
