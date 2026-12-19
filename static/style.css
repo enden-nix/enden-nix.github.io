@@ -245,7 +245,7 @@ details.callout[open] > summary { margin-bottom: 0; }
 .prose figure img { display: block; margin-inline: auto; cursor: zoom-in; }   /* 中央揃え。元の大きさより大きくはしない（狭いときは横幅に合わせる） */
 .img-hover { position: relative; display: block; width: fit-content; max-width: 100%; margin-inline: auto; line-height: 0; }   /* ブログ記事の画像を包む枠（ホバーの色用） */
 .image-grid .img-hover { width: 100%; }
-@media (min-width: 641px) { .post .prose > figure .img-hover { max-width: 60%; } }   /* スマホ以外では、画像は最大でもカラムの横幅の 60% */
+@media (min-width: 641px) { .post .prose > figure .img-hover { max-width: 50%; } }   /* スマホ以外では、画像は最大でもカラムの横幅の 50% */
 /* ブログ記事：画像の前後（画像どうし・文章と画像の間）には、1 行分の間をあける
    （Markdown で空行をはさんだ所。空行なしで続けた画像は 1 つのグリッドに並ぶ） */
 .post .prose > :is(figure, .image-grid) + *,
